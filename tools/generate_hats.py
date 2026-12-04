@@ -28,16 +28,16 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MEDIA = os.path.join(ROOT, "PartyHats", "media")
 
 # Author large, downsample so the 128px game texture stays smooth.
-CANVAS = 960
+CANVAS = 1200
 OUT = 128
 TILT = 30.0  # degrees counterclockwise; tip swings to the viewer's left
 
 # Shared geometry. The pom sits on TIP; the hat rests on PIVOT.
 TIP = (480, 168)
 PIVOT = (480, 700)
-BASE_L = (300, 612)
-BASE_R = (660, 612)
-BASE_Y = 612
+BASE_L = (210, 760)
+BASE_R = (790, 760)
+BASE_Y = 760
 
 OUTLINE = (58, 32, 24, 255)
 RESAMPLE = Image.Resampling.BICUBIC
@@ -181,19 +181,21 @@ def cone_points() -> list[tuple[float, float]]:
 
 
 def santa_points() -> list[tuple[float, float]]:
-    """Floppy Santa body. The tip stays on TIP so the leader star hits the pom.
+    """A hooked Santa cap. The pom stays on TIP so the leader star lands on it.
 
-    The wide end sits just above the fur cuff. The curve bellies to the right
-    and comes back, which reads as a drooping cap once the whole hat is tilted.
+    The cloth leaves the fur, sweeps out to the right, then curls up to the pom.
+    That side-droop is what still reads as a Santa hat after the 30 degree tilt
+    and after the texture is drawn at nameplate size.
     """
-    brim = (480, 548)
-    line = bezier(brim, (640, 470), (660, 300), TIP, 36)
+    brim = (470, 590)
+    line = bezier(brim, (820, 560), (790, 250), TIP, 42)
     widths = []
     last = len(line) - 1
     for i in range(len(line)):
         t = i / last
-        base = 96 * (1.0 - t) ** 0.62 + 16
-        belly = math.sin(t * math.pi) * 34 * (1.0 - t)
+        # Thick through the hook, narrow only where the pom takes over.
+        base = 118 * (1.0 - t) ** 0.40 + 26
+        belly = math.sin(math.pi * t) ** 0.65 * 36
         widths.append(base + belly)
     return ribbon(line, widths)
 
@@ -274,28 +276,28 @@ def draw_pom(base: Image.Image, color: Sequence[int], radius: float = 58) -> Ima
 
 
 def cuff_mask(cx: float, cy: float, rx: float, ry: float) -> Image.Image:
-    """One fluffy band. Scallops are part of the mask so they share a single outline."""
+    """A thick fur cuff. A few large tufts, one shared outline, readable when tiny."""
     mask = mask_canvas()
     draw = ImageDraw.Draw(mask)
     draw.ellipse((cx - rx, cy - ry, cx + rx, cy + ry), fill=255)
-    bumps = 7
+    bumps = 5
     for i in range(bumps):
         t = i / (bumps - 1)
-        x = (cx - rx + ry) + t * (rx * 2 - ry * 2)
-        rad = ry * 0.78
-        draw.ellipse((x - rad, cy + ry * 0.25 - rad * 0.2, x + rad, cy + ry * 0.25 + rad), fill=255)
-    soft = mask.filter(ImageFilter.GaussianBlur(3))
-    return soft.point(lambda p: 255 if p > 96 else 0)
+        x = (cx - rx + ry * 0.4) + t * (rx * 2 - ry * 0.8)
+        rad = ry * 0.95
+        draw.ellipse((x - rad, cy + ry * 0.15 - rad * 0.15, x + rad, cy + ry * 0.35 + rad), fill=255)
+    soft = mask.filter(ImageFilter.GaussianBlur(2))
+    return soft.point(lambda p: 255 if p > 80 else 0)
 
 
 def draw_string(base: Image.Image) -> Image.Image:
     """Thin elastic under the brim. Thick enough to survive the downsample."""
     overlay = new_canvas()
     draw = ImageDraw.Draw(overlay)
-    p0 = (BASE_L[0] + 18, BASE_Y - 4)
-    p1 = (390, BASE_Y + 78)
-    p2 = (570, BASE_Y + 78)
-    p3 = (BASE_R[0] - 18, BASE_Y - 4)
+    p0 = (BASE_L[0] + 36, BASE_Y - 8)
+    p1 = (380, BASE_Y + 52)
+    p2 = (620, BASE_Y + 52)
+    p3 = (BASE_R[0] - 36, BASE_Y - 8)
     pts = bezier(p0, p1, p2, p3, 40)
     dark = (32, 20, 16, 255)
     mid = (110, 82, 64, 255)
@@ -319,18 +321,23 @@ def paint_cloth(mask: Image.Image, c1: Sequence[int], c2: Sequence[int] | None, 
 
 def draw_spec(spec: dict) -> Image.Image:
     kind = spec["kind"]
-    if kind == "santa":
+    # Every Christmas variant shares the hooked silhouette. The elf one is the
+    # same cap with red/green stripes, not a party cone.
+    if kind in ("santa", "elf"):
         cloth_mask = poly_mask(santa_points())
-        fur = cuff_mask(480, 600, 158, 46)
-        c1 = spec["body"]
-        c2 = None
-        spacing, thickness = 78, 36
+        fur = cuff_mask(500, 655, 230, 78)
+        if kind == "elf":
+            c1, c2 = spec["c1"], spec["c2"]
+            spacing, thickness = 150, 62
+        else:
+            c1, c2 = spec["body"], None
+            spacing, thickness = 78, 36
     else:
         cloth_mask = poly_mask(cone_points())
-        fur = cuff_mask(480, 636, 188, 40) if kind == "elf" else None
+        fur = None
         c1 = spec["c1"]
         c2 = spec["c2"]
-        spacing, thickness = (86, 40) if kind == "elf" else (78, 36)
+        spacing, thickness = 110, 52
 
     if fur is not None:
         # Keep the colored cloth out of the cuff so the fur reads as a band.
@@ -353,15 +360,15 @@ def draw_spec(spec: dict) -> Image.Image:
         shine = Image.merge("RGBA", (sr, sg, sb, sa.point(lambda p: int(p * 0.55))))
         cloth = Image.alpha_composite(cloth, shine)
 
-    img = with_outline(silhouette, cloth, radius=17)
+    img = with_outline(silhouette, cloth, radius=27)
     if fur is not None:
-        fur_img = shade(tint(fur, (252, 252, 255)), fur, light=0.22, dark=0.16)
+        fur_img = shade(tint(fur, (252, 252, 255)), fur, light=0.35, dark=0.22)
         img = Image.alpha_composite(img, fur_img)
     if kind == "party":
         img = draw_string(img)
-        img = draw_pom(img, spec["pom"], radius=60)
+        img = draw_pom(img, spec["pom"], radius=86)
     else:
-        img = draw_pom(img, (250, 252, 255), radius=62)
+        img = draw_pom(img, (250, 252, 255), radius=118)
     return img
 
 
@@ -463,7 +470,7 @@ def place_all(images: dict[str, Image.Image], overlay: Image.Image) -> tuple[dic
     pivot to the bottom and sliced off the fur and the elastic.
     """
     l, t, r, b = union_bbox(images.values())
-    pad = 16
+    pad = 6
     l, t, r, b = l - pad, t - pad, r + pad, b + pad
     bw, bh = r - l, b - t
     side = max(bw, bh)
@@ -483,16 +490,20 @@ def place_all(images: dict[str, Image.Image], overlay: Image.Image) -> tuple[dic
     bb = sample.getbbox()
     fraction = (bb[3] - bb[1]) / sample.size[1]
 
-    def down(im: Image.Image, fringe: Sequence[int]) -> Image.Image:
-        rch, gch, bch, alpha = im.split()
-        solid = Image.new("RGBA", im.size, (fringe[0], fringe[1], fringe[2], 255))
+    def down(im: Image.Image) -> Image.Image:
+        # Bleed the outline color into transparent texels, then keep the real
+        # alpha. Downsampling then cannot pick up black and leave a dirty halo.
+        alpha = im.getchannel("A")
+        solid = Image.new("RGBA", im.size, OUTLINE)
         flat = Image.composite(im, solid, alpha)
-        flat.putalpha(alpha)
-        return flat.resize((OUT, OUT), DOWNSAMPLE)
+        blurred = flat.filter(ImageFilter.GaussianBlur(1.4))
+        spread = Image.composite(flat, blurred, alpha.point(lambda p: 255 if p > 32 else 0))
+        sr, sg, sb, _ = spread.split()
+        clean = Image.merge("RGBA", (sr, sg, sb, alpha))
+        return clean.resize((OUT, OUT), DOWNSAMPLE)
 
-    fringes = {spec["file"]: spec.get("c1") or spec.get("body") or (186, 28, 34) for spec in SPECS}
-    small = {name: down(im, fringes.get(name, (186, 28, 34))) for name, im in fitted.items()}
-    small_overlay = down(fitted_overlay, (236, 176, 42))
+    small = {name: down(im) for name, im in fitted.items()}
+    small_overlay = down(fitted_overlay)
     return small, small_overlay, fraction
 
 

@@ -1388,7 +1388,7 @@ local function InitDB()
     if type(PartyHatsDB.scale) ~= "number" then
         PartyHatsDB.scale = DEFAULTS.scale
     end
-    PartyHatsDB.scale = Clamp(PartyHatsDB.scale, 0.2, 3)
+    PartyHatsDB.scale = Clamp(PartyHatsDB.scale, 0.2, 5)
     if PartyHatsDB.style ~= "random" and not STYLES[PartyHatsDB.style] then
         PartyHatsDB.style = "party"
     end
@@ -1702,7 +1702,7 @@ local function BuildOptions()
         local slider = CreateFrame("Slider", "PartyHatsScaleSlider", panel, "OptionsSliderTemplate")
         slider:SetPoint("TOPLEFT", 24, -280)
         slider:SetWidth(220)
-        slider:SetMinMaxValues(0.2, 3)
+        slider:SetMinMaxValues(0.2, 5)
         slider:SetValueStep(0.05)
         if slider.SetObeyStepOnDrag then
             slider:SetObeyStepOnDrag(true)
@@ -1714,7 +1714,7 @@ local function BuildOptions()
             low:SetText("0.2")
         end
         if high then
-            high:SetText("3")
+            high:SetText("5")
         end
         if caption then
             caption:SetText("Scale " .. FormatNumber(db.scale))
@@ -1723,7 +1723,7 @@ local function BuildOptions()
             if self._lock then
                 return
             end
-            db.scale = Clamp(value, 0.2, 3)
+            db.scale = Clamp(value, 0.2, 5)
             if caption then
                 caption:SetText("Scale " .. FormatNumber(db.scale))
             end
@@ -1831,9 +1831,9 @@ end
 
 local function PrintHelp()
     Print("Hats on party nameplates. Friendly nameplates must be on (Shift+V).")
-    Print("/partyhats or /pl. Every command below works with either.")
+    Print("/partyhats or /ph. Every command below works with either.")
     Print("/partyhats on|off  -  toggle hats.  /partyhats status")
-    Print("/partyhats scale <n>  -  size. 1 matches the name text; default is 0.75.")
+    Print("/partyhats scale <n>  -  size from 0.2 to 5. 1 matches the name text; default is 0.75.")
     Print("/partyhats style party|christmas|random  -  random rolls once per party.")
     Print("/partyhats leader on|off  -  gold star on the group leader (default on).")
     Print("/partyhats effects on|off  -  level-up sparkle and join confetti.")
@@ -1941,7 +1941,7 @@ local function HandleSlash(msg)
             Print("Scale is " .. FormatNumber(db.scale) .. ". Default 0.75. Try /partyhats scale 1")
             return
         end
-        db.scale = Clamp(number, 0.2, 3)
+        db.scale = Clamp(number, 0.2, 5)
         Print("Scale set to " .. FormatNumber(db.scale) .. ".")
         RefreshAll()
     elseif cmd == "style" then
@@ -2076,5 +2076,5 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
 end)
 
 SLASH_PARTYHATS1 = "/partyhats"
-SLASH_PARTYHATS2 = "/pl"
+SLASH_PARTYHATS2 = "/ph"
 SlashCmdList.PARTYHATS = HandleSlash

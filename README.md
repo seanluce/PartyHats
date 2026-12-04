@@ -24,13 +24,13 @@ Your own hat only appears if the client is drawing a personal nameplate for you.
 
 ## Slash commands
 
-`/partyhats` toggles the addon and prints the current settings. `/pl` is the same command, including every subcommand. `/partyhats help` lists these.
+`/partyhats` toggles the addon and prints the current settings. `/ph` is the same command, including every subcommand. `/partyhats help` lists these.
 
 | Command | What it does |
 | --- | --- |
 | `/partyhats on` / `off` | Turn hats on or off. |
 | `/partyhats status` | Print the current settings. |
-| `/partyhats scale 0.75` | Hat size. `1` is about the height of the name text. The default, `0.75`, is 25% smaller. Allowed range is 0.2 to 3. |
+| `/partyhats scale 0.75` | Hat size. `1` is about the height of the name text. The default, `0.75`, is 25% smaller. Allowed range is 0.2 to 5. |
 | `/partyhats style party` | Striped cones: red/gold, teal/white, purple/orange, green/yellow. This is the default. |
 | `/partyhats style christmas` | Santa hats: red/white, green/white, red-and-green elf, gold/white. |
 | `/partyhats style random` | Pick one registered style when a party forms, and keep it until that party ends. |
