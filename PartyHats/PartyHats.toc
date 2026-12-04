@@ -1,0 +1,9 @@
+## Interface: 11500, 11501, 11502, 11503, 11504, 11505, 11506, 11507, 11508, 11509, 11510, 11511, 11512, 16000, 16001, 16002
+## Title: PartyHats
+## Notes: Festive hats on party nameplates. Type /partyhats.
+## Author: PartyHats
+## Version: 1.0.0
+## SavedVariables: PartyHatsDB
+## IconTexture: Interface\AddOns\PartyHats\media\party_red_gold
+
+PartyHats.lua
