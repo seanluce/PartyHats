@@ -180,24 +180,54 @@ def cone_points() -> list[tuple[float, float]]:
     return pts
 
 
-def santa_points() -> list[tuple[float, float]]:
-    """A hooked Santa cap. The pom stays on TIP so the leader star lands on it.
+# End of the Christmas cone. Same base as the party hat; only the top third
+# leaves the center line. The pom sits here, and the leader star is registered
+# onto this point when the texture is fitted.
+DROOP_TIP = (630, 205)
 
-    The cloth leaves the fur, sweeps out to the right, then curls up to the pom.
-    That side-droop is what still reads as a Santa hat after the 30 degree tilt
-    and after the texture is drawn at nameplate size.
+
+def quad(p0, p1, p2, n: int = 14) -> list[tuple[float, float]]:
+    pts = []
+    for i in range(n + 1):
+        t = i / n
+        u = 1.0 - t
+        x = u * u * p0[0] + 2 * u * t * p1[0] + t * t * p2[0]
+        y = u * u * p0[1] + 2 * u * t * p1[1] + t * t * p2[1]
+        pts.append((x, y))
+    return pts
+
+
+def santa_points() -> list[tuple[float, float]]:
+    """Party-cone footprint with the top third bent to the right.
+
+    The lower two thirds are the same taper as the striped cone. The bend is
+    only above that, so the hat stays tall and pointed instead of a round blob.
     """
-    brim = (470, 590)
-    line = bezier(brim, (820, 560), (790, 250), TIP, 42)
-    widths = []
-    last = len(line) - 1
-    for i in range(len(line)):
-        t = i / last
-        # Thick through the hook, narrow only where the pom takes over.
-        base = 118 * (1.0 - t) ** 0.40 + 26
-        belly = math.sin(math.pi * t) ** 0.65 * 36
-        widths.append(base + belly)
-    return ribbon(line, widths)
+    y0, y1 = TIP[1], BASE_Y
+    y_join = y0 + (y1 - y0) * 0.34
+    t = (y_join - y0) / (y1 - y0)
+    left_j = (TIP[0] + (BASE_L[0] - TIP[0]) * t + 10, y_join)
+    right_j = (TIP[0] + (BASE_R[0] - TIP[0]) * t + 16, y_join)
+    left_ctrl = ((left_j[0] + DROOP_TIP[0]) / 2 + 36, (left_j[1] + DROOP_TIP[1]) / 2 - 10)
+    right_ctrl = ((right_j[0] + DROOP_TIP[0]) / 2 + 28, (right_j[1] + DROOP_TIP[1]) / 2 + 6)
+    left_upper = quad(DROOP_TIP, left_ctrl, left_j)
+    right_upper = quad(right_j, right_ctrl, DROOP_TIP)
+    base = []
+    steps = 10
+    for i in range(steps + 1):
+        u = i / steps
+        x = BASE_L[0] + (BASE_R[0] - BASE_L[0]) * u
+        y = BASE_Y + math.sin(u * math.pi) * 22
+        base.append((x, y))
+    return left_upper + base + right_upper
+
+
+def integrated_cuff(cone_mask: Image.Image) -> Image.Image:
+    """Slim white band cut from the cone's own base, not a separate oval."""
+    band = mask_canvas()
+    top = BASE_Y - 62
+    ImageDraw.Draw(band).rectangle((0, top, CANVAS, CANVAS), fill=255)
+    return ImageChops.multiply(cone_mask, band)
 
 
 def stripe_mask(spacing: int = 78, thickness: int = 36, angle: float = -34.0) -> Image.Image:
@@ -243,10 +273,25 @@ def with_outline(mask: Image.Image, body: Image.Image, radius: int = 15) -> Imag
     return outlined
 
 
-def draw_pom(base: Image.Image, color: Sequence[int], radius: float = 58) -> Image.Image:
+def draw_pom(
+    base: Image.Image,
+    color: Sequence[int],
+    radius: float = 58,
+    center: tuple[float, float] | None = None,
+    simple: bool = False,
+) -> Image.Image:
     overlay = new_canvas()
     draw = ImageDraw.Draw(overlay)
-    cx, cy = TIP
+    cx, cy = center or TIP
+    if simple:
+        grow = 7
+        draw.ellipse((cx - radius - grow, cy - radius - grow, cx + radius + grow, cy + radius + grow), fill=OUTLINE)
+        draw.ellipse((cx - radius, cy - radius, cx + radius, cy + radius), fill=color + (255,))
+        draw.ellipse(
+            (cx - radius * 0.55, cy - radius * 0.62, cx - radius * 0.05, cy - radius * 0.12),
+            fill=lighten(color, 0.55) + (255,),
+        )
+        return Image.alpha_composite(base, overlay)
     spots = [
         (0.00, 0.02, 1.00),
         (-0.46, 0.12, 0.70),
@@ -321,23 +366,25 @@ def paint_cloth(mask: Image.Image, c1: Sequence[int], c2: Sequence[int] | None, 
 
 def draw_spec(spec: dict) -> Image.Image:
     kind = spec["kind"]
-    # Every Christmas variant shares the hooked silhouette. The elf one is the
-    # same cap with red/green stripes, not a party cone.
+    # Christmas hats use the party cone's base and taper. The top third bends
+    # aside. The elf hat is that same cone with stripes.
     if kind in ("santa", "elf"):
         cloth_mask = poly_mask(santa_points())
-        fur = cuff_mask(500, 655, 230, 78)
+        fur = integrated_cuff(cloth_mask)
         if kind == "elf":
             c1, c2 = spec["c1"], spec["c2"]
-            spacing, thickness = 150, 62
+            spacing, thickness = 110, 52
         else:
             c1, c2 = spec["body"], None
-            spacing, thickness = 78, 36
+            spacing, thickness = 110, 52
+        outline_radius = 15
     else:
         cloth_mask = poly_mask(cone_points())
         fur = None
         c1 = spec["c1"]
         c2 = spec["c2"]
         spacing, thickness = 110, 52
+        outline_radius = 27
 
     if fur is not None:
         # Keep the colored cloth out of the cuff so the fur reads as a band.
@@ -360,15 +407,15 @@ def draw_spec(spec: dict) -> Image.Image:
         shine = Image.merge("RGBA", (sr, sg, sb, sa.point(lambda p: int(p * 0.55))))
         cloth = Image.alpha_composite(cloth, shine)
 
-    img = with_outline(silhouette, cloth, radius=27)
+    img = with_outline(silhouette, cloth, radius=outline_radius)
     if fur is not None:
-        fur_img = shade(tint(fur, (252, 252, 255)), fur, light=0.35, dark=0.22)
+        fur_img = shade(tint(fur, (250, 250, 252)), fur, light=0.18, dark=0.12)
         img = Image.alpha_composite(img, fur_img)
     if kind == "party":
         img = draw_string(img)
         img = draw_pom(img, spec["pom"], radius=86)
     else:
-        img = draw_pom(img, (250, 252, 255), radius=118)
+        img = draw_pom(img, (250, 252, 255), radius=52, center=DROOP_TIP, simple=True)
     return img
 
 
@@ -463,47 +510,51 @@ def union_bbox(images: Iterable[Image.Image]) -> tuple[int, int, int, int]:
     return l, t, r, b
 
 
+def defringe(im: Image.Image) -> Image.Image:
+    """Give transparent texels the outline color so resizing does not halo."""
+    alpha = im.getchannel("A")
+    solid = Image.new("RGBA", im.size, OUTLINE)
+    flat = Image.composite(im, solid, alpha)
+    blurred = flat.filter(ImageFilter.GaussianBlur(1.2))
+    spread = Image.composite(flat, blurred, alpha.point(lambda p: 255 if p > 40 else 0))
+    sr, sg, sb, _ = spread.split()
+    return Image.merge("RGBA", (sr, sg, sb, alpha))
+
+
+def pom_source(name: str) -> tuple[float, float]:
+    for spec in SPECS:
+        if spec["file"] == name and spec["kind"] != "party":
+            return DROOP_TIP
+    return TIP
+
+
 def place_all(images: dict[str, Image.Image], overlay: Image.Image) -> tuple[dict[str, Image.Image], Image.Image, float]:
-    """Shared crop so every hat and the leader charm stay aligned, then fit to 128.
+    """Fit every hat to 128 and park its pom on the same pixel as the leader star.
 
-    The square contains the whole union bbox. An earlier version pinned the
-    pivot to the bottom and sliced off the fur and the elastic.
+    Party and Christmas poms are different points before the tilt. Registering
+    them here keeps one overlay correct for both silhouettes.
     """
-    l, t, r, b = union_bbox(images.values())
-    pad = 6
-    l, t, r, b = l - pad, t - pad, r + pad, b + pad
-    bw, bh = r - l, b - t
-    side = max(bw, bh)
-    # Bottom-align the art. Extra room, if the bbox is wider than it is tall, sits above.
-    left = l - (side - bw) / 2.0
-    top = b - side
+    party = images["party_red_gold"]
+    party_pom = rotate_point(*TIP, TILT)
+    bb = party.getbbox()
+    scale = 112.0 / (bb[3] - bb[1])
+    mid_x = (bb[0] + bb[2]) / 2.0
+    dest_x = 64 - (mid_x - party_pom[0]) * scale
+    dest_y = 122 - (bb[3] - party_pom[1]) * scale
+    dest = (dest_x, dest_y)
 
-    def fit(im: Image.Image) -> Image.Image:
-        canvas = Image.new("RGBA", (int(math.ceil(side)), int(math.ceil(side))), (0, 0, 0, 0))
-        canvas.paste(im, (int(round(-left)), int(round(-top))), im)
-        return canvas
+    def fit(im: Image.Image, pom: tuple[float, float]) -> Image.Image:
+        rp = rotate_point(*pom, TILT)
+        clean = defringe(im)
+        # output -> input
+        inv = 1.0 / scale
+        matrix = (inv, 0, rp[0] - dest[0] * inv, 0, inv, rp[1] - dest[1] * inv)
+        return clean.transform((OUT, OUT), Image.Transform.AFFINE, matrix, resample=RESAMPLE, fillcolor=(0, 0, 0, 0))
 
-    fitted = {name: fit(im) for name, im in images.items()}
-    fitted_overlay = fit(overlay)
-    # Measure the party hat (first spec) before the downsample.
-    sample = next(iter(fitted.values()))
-    bb = sample.getbbox()
-    fraction = (bb[3] - bb[1]) / sample.size[1]
-
-    def down(im: Image.Image) -> Image.Image:
-        # Bleed the outline color into transparent texels, then keep the real
-        # alpha. Downsampling then cannot pick up black and leave a dirty halo.
-        alpha = im.getchannel("A")
-        solid = Image.new("RGBA", im.size, OUTLINE)
-        flat = Image.composite(im, solid, alpha)
-        blurred = flat.filter(ImageFilter.GaussianBlur(1.4))
-        spread = Image.composite(flat, blurred, alpha.point(lambda p: 255 if p > 32 else 0))
-        sr, sg, sb, _ = spread.split()
-        clean = Image.merge("RGBA", (sr, sg, sb, alpha))
-        return clean.resize((OUT, OUT), DOWNSAMPLE)
-
-    small = {name: down(im) for name, im in fitted.items()}
-    small_overlay = down(fitted_overlay)
+    small = {name: fit(im, pom_source(name)) for name, im in images.items()}
+    small_overlay = fit(overlay, TIP)
+    sample_bb = small["party_red_gold"].getbbox()
+    fraction = (sample_bb[3] - sample_bb[1]) / OUT
     return small, small_overlay, fraction
 
 
@@ -527,7 +578,7 @@ def contact_sheet(hats: dict[str, Image.Image], overlay: Image.Image, fraction: 
     rows = 3
     sheet = Image.new("RGBA", (cols * cell, rows * (cell + label_h) + 80), (18, 28, 22, 255))
     draw = ImageDraw.Draw(sheet)
-    names = [spec["file"] for spec in SPECS]
+    names = [spec["file"] for spec in SPECS if spec["file"] in hats]
 
     def paste_hat(name: str, col: int, row: int, with_leader: bool) -> None:
         x = col * cell + (cell - OUT) // 2
@@ -549,8 +600,10 @@ def contact_sheet(hats: dict[str, Image.Image], overlay: Image.Image, fraction: 
     for i, name in enumerate(names):
         paste_hat(name, i % cols, i // cols, with_leader=False)
     # Leader treatment on one cone and one Santa hat.
-    paste_hat("party_red_gold", 0, 2, with_leader=True)
-    paste_hat("xmas_red_white", 1, 2, with_leader=True)
+    if "party_red_gold" in hats:
+        paste_hat("party_red_gold", 0, 2, with_leader=True)
+    if "xmas_red_white" in hats:
+        paste_hat("xmas_red_white", 1, 2, with_leader=True)
     draw.text((8, 2 * (cell + label_h) + 8 + OUT + 2), "leader on red/gold", fill=(255, 214, 96, 255))
     draw.text((cell + 8, 2 * (cell + label_h) + 8 + OUT + 2), "leader on santa", fill=(255, 214, 96, 255))
 
@@ -559,7 +612,7 @@ def contact_sheet(hats: dict[str, Image.Image], overlay: Image.Image, fraction: 
     name_h = 16
     frame = max(8, int(round(name_h * 0.75 / fraction)))
     draw.text((8, y0), f"default scale 0.75, name {name_h}px, frame {frame}px, fill {fraction:.2f}", fill=(220, 210, 180, 255))
-    for i, name in enumerate(("party_red_gold", "party_teal_white", "xmas_red_white", "xmas_elf")):
+    for i, name in enumerate(n for n in ("party_red_gold", "party_teal_white", "xmas_red_white", "xmas_elf") if n in hats):
         bx = 16 + i * 180
         by = y0 + 28
         draw.rounded_rectangle((bx, by, bx + 150, by + 22), radius=3, fill=(12, 12, 12, 255), outline=(40, 80, 30, 255))
@@ -586,7 +639,8 @@ def verify_tilt() -> None:
 def main() -> None:
     os.makedirs(MEDIA, exist_ok=True)
     verify_tilt()
-    hats = {spec["file"]: draw_spec(spec) for spec in SPECS}
+    # Christmas hats are cropped from the mockup by tools/extract_xmas_hats.py.
+    hats = {spec["file"]: draw_spec(spec) for spec in SPECS if not spec["file"].startswith("xmas_")}
     overlay = draw_leader()
     tilted = {name: tilt(im) for name, im in hats.items()}
     small, small_overlay, fraction = place_all(tilted, tilt(overlay))
