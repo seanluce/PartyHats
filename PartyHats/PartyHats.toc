@@ -2,7 +2,7 @@
 ## Title: PartyHats
 ## Notes: Festive hats on party nameplates. Type /partyhats.
 ## Author: PartyHats
-## Version: 1.0.0
+## Version: 1.1.0
 ## SavedVariables: PartyHatsDB
 ## IconTexture: Interface\AddOns\PartyHats\media\party_red_gold
 

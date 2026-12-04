@@ -41,6 +41,10 @@ Your own hat only appears if the client is drawing a personal nameplate for you.
 | `/partyhats test` | Also hat your current target, so you can try it solo. |
 | `/partyhats test levelup` | Play the sparkle on your target. |
 | `/partyhats test join` | Play the confetti and the hat drop on your target. |
+| `/partyhats config` | Open the AddOns options page. |
+| `/partyhats debug` | List every visible nameplate and whether it has a hat, and show a hat texture in the middle of the screen. `/partyhats debug hide` removes that texture. |
+
+The same controls are under **Game Menu → Interface → AddOns → PartyHats** (enable, style, scale, leader mark, effects, own hat, and the test buttons).
 
 `cone`, `xmas`, `santa`, and `roll` are accepted as style names.
 
@@ -48,7 +52,7 @@ Settings are stored in the `PartyHatsDB` saved variable.
 
 ## How the hats are chosen
 
-Party members use `party1`–`party4`, in that order, for the four colors. Raid members who are not in those party slots cycle through the same colors by raid index. The comparison is `UnitIsUnit` against the nameplate unit, so a recycled nameplate does not keep the previous person's hat.
+A visible nameplate is a party hat when `UnitInParty` or `UnitInRaid` says so. On current Forever and 1.15.9 clients, `UnitIsUnit` between a nameplate token and `party1` returns nil, so that comparison is only a fallback for older clients. Colors use the party or raid index when the client provides one, and otherwise the nameplate number so the four hats stay distinct. The hat is drawn on `UIParent` at the nameplate's screen position, because the Blizzard plate often clips children and can sit at alpha 0 while the name itself is still visible.
 
 Random mode rolls when you go from not-in-a-group to in-a-group (`GROUP_ROSTER_UPDATE`). Logging in or reloading while already grouped keeps the saved roll, or rolls once if there isn't one. Leaving the group clears it. The roll is one of the styles in the registry below, not a mix of individual hats.
 

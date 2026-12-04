@@ -22,26 +22,26 @@ local STYLES = {
     party = {
         label = "Party",
         hats = {
-            MEDIA .. "party_red_gold",
-            MEDIA .. "party_teal_white",
-            MEDIA .. "party_purple_orange",
-            MEDIA .. "party_green_yellow",
+            MEDIA .. "party_red_gold.tga",
+            MEDIA .. "party_teal_white.tga",
+            MEDIA .. "party_purple_orange.tga",
+            MEDIA .. "party_green_yellow.tga",
         },
     },
     christmas = {
         label = "Christmas",
         hats = {
-            MEDIA .. "xmas_red_white",
-            MEDIA .. "xmas_green_white",
-            MEDIA .. "xmas_elf",
-            MEDIA .. "xmas_gold_white",
+            MEDIA .. "xmas_red_white.tga",
+            MEDIA .. "xmas_green_white.tga",
+            MEDIA .. "xmas_elf.tga",
+            MEDIA .. "xmas_gold_white.tga",
         },
     },
 }
 
-local LEADER_TEXTURE = MEDIA .. "leader_overlay"
-local SPARKLE_TEXTURE = MEDIA .. "sparkle"
-local CONFETTI_TEXTURE = MEDIA .. "confetti"
+local LEADER_TEXTURE = MEDIA .. "leader_overlay.tga"
+local SPARKLE_TEXTURE = MEDIA .. "sparkle.tga"
+local CONFETTI_TEXTURE = MEDIA .. "confetti.tga"
 
 local SPARK_OFFSETS = {
     { -0.46, 0.22 },
@@ -99,6 +99,12 @@ local hatsByPlate = {}
 local tokenToPlate = {}
 local tokenByPlate = {}
 local pool = {}
+local RefreshOptions
+local optionsPanel
+local optionsCategoryID
+local textureTest
+local EachVisiblePlate
+local TestEffect
 
 local function Print(msg)
     if DEFAULT_CHAT_FRAME then
@@ -282,6 +288,111 @@ local function PartySlot(unit)
     return nil
 end
 
+-- UnitIsUnit(nameplate, "party1") returns nil on Forever / modern 1.15.9+.
+-- The client allows UnitInParty and UnitInRaid on a nameplate token, and it
+-- allows UnitIsUnit only when one side is player, target, or similar.
+local function PlainCall(fn, ...)
+    if type(fn) ~= "function" then
+        return nil, "missing"
+    end
+    local ok, result = pcall(fn, ...)
+    if not ok then
+        return nil, "error"
+    end
+    if Secret(result) then
+        return nil, "secret"
+    end
+    return result, nil
+end
+
+local function PlainBool(fn, ...)
+    local result, why = PlainCall(fn, ...)
+    if why then
+        return nil
+    end
+    return result and true or false
+end
+
+local function PlainNumber(fn, ...)
+    local result, why = PlainCall(fn, ...)
+    if why or type(result) ~= "number" then
+        return nil
+    end
+    return result
+end
+
+local function ExistsState(unit)
+    if not unit or not UnitExists then
+        return nil
+    end
+    local result, why = PlainCall(UnitExists, unit)
+    if why then
+        return nil
+    end
+    return result and true or false
+end
+
+local function GroupIndexFromGUID(unit)
+    local guid = PlainGUID(unit)
+    if not guid then
+        return nil
+    end
+    for i = 1, 4 do
+        if guid == PlainGUID("party" .. i) then
+            return i
+        end
+    end
+    if InRaid() then
+        for i = 1, 40 do
+            if guid == PlainGUID("raid" .. i) then
+                return i
+            end
+        end
+    end
+    return nil
+end
+
+local function InGroupUnit(unit)
+    if PlainBool(UnitInParty, unit) then
+        return true
+    end
+    local raidIndex = PlainNumber(UnitInRaid, unit)
+    if raidIndex and raidIndex > 0 then
+        return true
+    end
+    -- Older clients still answer UnitIsUnit(nameplate, "party1").
+    if PartySlot(unit) then
+        return true
+    end
+    -- Open world, where names and GUIDs are plain, can match the roster directly.
+    if GroupIndexFromGUID(unit) then
+        return true
+    end
+    return false
+end
+
+local function GroupIndex(unit)
+    local slot = PartySlot(unit)
+    if slot then
+        return slot
+    end
+    local raidIndex = PlainNumber(UnitInRaid, unit)
+    if raidIndex and raidIndex > 0 then
+        return raidIndex
+    end
+    local byGuid = GroupIndexFromGUID(unit)
+    if byGuid then
+        return byGuid
+    end
+    if type(unit) == "string" then
+        local n = tonumber(unit:match("^nameplate(%d+)$"))
+        if n then
+            return n
+        end
+    end
+    return 1
+end
+
 local function IsLeader(unit)
     if not db.showLeader then
         return false
@@ -298,7 +409,11 @@ local function IsLeader(unit)
 end
 
 local function ShouldHat(unit)
-    if not Exists(unit) then
+    if not unit then
+        return false
+    end
+    -- A hard "does not exist" skips the unit. Secret or error is not a no.
+    if ExistsState(unit) == false then
         return false
     end
     if SafeIsUnit(unit, "player") then
@@ -319,7 +434,7 @@ local function ShouldHat(unit)
     if db.testMode and SafeIsUnit(unit, "target") then
         return true
     end
-    return PartySlot(unit) ~= nil
+    return InGroupUnit(unit)
 end
 
 local function VariantIndex(unit)
@@ -328,28 +443,60 @@ local function VariantIndex(unit)
     if count < 1 then
         return 1
     end
-    local slot = PartySlot(unit)
-    if not slot then
-        return 1
-    end
+    local slot = GroupIndex(unit)
     return ((slot - 1) % count) + 1
 end
 
+local function PlateForbidden(plate)
+    if not plate then
+        return true
+    end
+    if plate.IsForbidden then
+        local ok, forbidden = pcall(plate.IsForbidden, plate)
+        if not ok or forbidden then
+            return true
+        end
+    end
+    return false
+end
+
 local function GetPlate(unit)
-    if not C_NamePlate or not C_NamePlate.GetNamePlateForUnit then
+    if not unit or not C_NamePlate or not C_NamePlate.GetNamePlateForUnit then
         return nil
     end
     local ok, plate = pcall(C_NamePlate.GetNamePlateForUnit, unit)
-    if not ok or not plate then
+    if not ok or not plate or PlateForbidden(plate) then
         return nil
     end
-    if plate.IsForbidden then
-        local allowed, forbidden = pcall(plate.IsForbidden, plate)
-        if not allowed or forbidden then
-            return nil
+    return plate
+end
+
+local function TokenOnPlate(plate)
+    local fields = { plate.unitToken, plate.namePlateUnitToken }
+    if plate.UnitFrame then
+        fields[#fields + 1] = plate.UnitFrame.unit
+        fields[#fields + 1] = plate.UnitFrame.namePlateUnitToken
+        fields[#fields + 1] = plate.UnitFrame.displayedUnit
+    end
+    for i = 1, #fields do
+        local value = fields[i]
+        if type(value) == "string" and not Secret(value) and value ~= "" then
+            return value
         end
     end
-    return plate
+    if plate.GetUnit then
+        local ok, unit = pcall(plate.GetUnit, plate)
+        if ok and type(unit) == "string" and not Secret(unit) and unit ~= "" then
+            return unit
+        end
+    end
+    for i = 1, 40 do
+        local token = "nameplate" .. i
+        if GetPlate(token) == plate then
+            return token
+        end
+    end
+    return nil
 end
 
 local function Shown(widget)
@@ -435,9 +582,23 @@ local function FindToken(unit)
     if (unit:match("^nameplate%d+$") or unit == "player") and GetPlate(unit) then
         return unit
     end
+    local found
+    if EachVisiblePlate then
+        EachVisiblePlate(function(_, token)
+            if found or not token then
+                return
+            end
+            if token == unit or SafeIsUnit(token, unit) then
+                found = token
+            end
+        end)
+    end
+    if found then
+        return found
+    end
     for i = 1, 40 do
         local token = "nameplate" .. i
-        if Exists(token) and SafeIsUnit(token, unit) then
+        if GetPlate(token) and (token == unit or SafeIsUnit(token, unit)) then
             return token
         end
     end
@@ -803,8 +964,13 @@ end
 local function CreateHat()
     local outer = CreateFrame("Frame", nil, UIParent)
     outer:SetSize(24, 24)
+    outer:EnableMouse(false)
+    if outer.SetIgnoreParentAlpha then
+        outer:SetIgnoreParentAlpha(true)
+    end
     local inner = CreateFrame("Frame", nil, outer)
     inner:SetAllPoints(outer)
+    inner:EnableMouse(false)
     local icon = inner:CreateTexture(nil, "ARTWORK")
     icon:SetAllPoints(inner)
     local leader = inner:CreateTexture(nil, "OVERLAY")
@@ -820,15 +986,10 @@ local function CreateHat()
     }
 end
 
-local function Acquire(plate)
+local function Acquire()
     local hat = table.remove(pool)
     if not hat then
         hat = CreateHat()
-    end
-    local ok = pcall(hat.outer.SetParent, hat.outer, plate)
-    if not ok then
-        pool[#pool + 1] = hat
-        return nil
     end
     hat.outer:Show()
     return hat
@@ -846,9 +1007,12 @@ local function ReleasePlate(plate)
     tokenByPlate[plate] = nil
     hat.token = nil
     hat.plate = nil
+    hat.anchor = nil
+    hat.follow = false
     Bump(hat)
     ResetInner(hat)
     StopFX(hat)
+    hat.outer:SetScript("OnUpdate", nil)
     hat.outer:Hide()
     pcall(hat.outer.SetParent, hat.outer, UIParent)
     pool[#pool + 1] = hat
@@ -864,21 +1028,124 @@ local function ReleaseAll()
     end
 end
 
+local function MatchStrata(hat, plate)
+    local strata = "HIGH"
+    if plate.GetFrameStrata then
+        local ok, value = pcall(plate.GetFrameStrata, plate)
+        if ok and type(value) == "string" then
+            strata = value
+        end
+    end
+    pcall(hat.outer.SetFrameStrata, hat.outer, strata)
+    local level = 200
+    if plate.GetFrameLevel then
+        local ok, value = pcall(plate.GetFrameLevel, plate)
+        if ok and type(value) == "number" and not Secret(value) then
+            level = value + 20
+        end
+    end
+    pcall(hat.outer.SetFrameLevel, hat.outer, level)
+end
+
+local function ScreenEdge(widget)
+    if not widget or not widget.GetLeft or not widget.GetTop or not widget.GetEffectiveScale then
+        return nil
+    end
+    local okL, left = pcall(widget.GetLeft, widget)
+    local okT, top = pcall(widget.GetTop, widget)
+    local okS, scale = pcall(widget.GetEffectiveScale, widget)
+    if not okL or not okT or not okS then
+        return nil
+    end
+    if Secret(left) or Secret(top) or Secret(scale) then
+        return nil
+    end
+    if type(left) ~= "number" or type(top) ~= "number" then
+        return nil
+    end
+    if type(scale) ~= "number" or scale <= 0 then
+        scale = 1
+    end
+    return left, top, scale
+end
+
+local function ParentAlpha(frame)
+    if not frame or not frame.GetAlpha then
+        return 1
+    end
+    local ok, alpha = pcall(frame.GetAlpha, frame)
+    if not ok or type(alpha) ~= "number" or Secret(alpha) then
+        return 1
+    end
+    return alpha
+end
+
+-- Nameplate roots are often alpha 0 or clip children. Follow the anchor in
+-- screen space from UIParent so the hat is not clipped or faded with them.
+local function AnchorOnPlate(hat, plate, anchor, size)
+    local parent = plate
+    if plate.UnitFrame and not PlateForbidden(plate.UnitFrame) then
+        parent = plate.UnitFrame
+    end
+    local ok = pcall(hat.outer.SetParent, hat.outer, parent)
+    if not ok then
+        return false
+    end
+    if hat.outer.SetIgnoreParentAlpha then
+        hat.outer:SetIgnoreParentAlpha(ParentAlpha(parent) < 0.05)
+    end
+    MatchStrata(hat, plate)
+    hat.outer:ClearAllPoints()
+    local x = size * TILT_NUDGE
+    local y = -size * BOTTOM_INSET
+    if not pcall(hat.outer.SetPoint, hat.outer, "BOTTOM", anchor, "TOPLEFT", x, y) then
+        pcall(hat.outer.SetPoint, hat.outer, "TOPLEFT", parent, "TOPLEFT", 0, size * 0.2)
+    end
+    return true
+end
+
 local function PlaceHat(hat, plate)
     local anchor = AnchorOf(plate)
     local size = HatSize(plate)
     hat.outer:SetSize(size, size)
-    hat.outer:ClearAllPoints()
-    local x = size * TILT_NUDGE
-    local y = -size * BOTTOM_INSET
-    local ok = pcall(hat.outer.SetPoint, hat.outer, "BOTTOM", anchor, "TOPLEFT", x, y)
-    if not ok then
-        pcall(hat.outer.SetPoint, hat.outer, "BOTTOM", plate, "TOPLEFT", x, y)
+    hat.anchor = anchor
+    hat.plate = plate
+    hat.follow = true
+    hat.outer:SetScript("OnUpdate", function(self)
+        if not hat.follow then
+            return
+        end
+        local left, top, scale = ScreenEdge(hat.anchor)
+        if not left then
+            left, top, scale = ScreenEdge(hat.plate)
+        end
+        if not left then
+            if not hat.anchored then
+                hat.anchored = AnchorOnPlate(hat, plate, anchor, size)
+            end
+            return
+        end
+        if self:GetParent() ~= UIParent then
+            pcall(self.SetParent, self, UIParent)
+            hat.anchored = false
+        end
+        local uiScale = 1
+        if UIParent and UIParent.GetEffectiveScale then
+            local ok, value = pcall(UIParent.GetEffectiveScale, UIParent)
+            if ok and type(value) == "number" and not Secret(value) and value > 0 then
+                uiScale = value
+            end
+        end
+        local x = left * scale / uiScale + size * TILT_NUDGE
+        local y = top * scale / uiScale - size * BOTTOM_INSET
+        self:ClearAllPoints()
+        pcall(self.SetPoint, self, "BOTTOM", UIParent, "BOTTOMLEFT", x, y)
+    end)
+    pcall(hat.outer.SetParent, hat.outer, UIParent)
+    if hat.outer.SetIgnoreParentAlpha then
+        hat.outer:SetIgnoreParentAlpha(true)
     end
-    local levelOK, level = pcall(plate.GetFrameLevel, plate)
-    if levelOK and type(level) == "number" and not Secret(level) then
-        pcall(hat.outer.SetFrameLevel, hat.outer, level + 6)
-    end
+    MatchStrata(hat, plate)
 end
 
 local function ApplyLook(hat, unit)
@@ -897,7 +1164,7 @@ local function ShowOnPlate(unit, plate)
     local hat = hatsByPlate[plate]
     local fresh = false
     if not hat then
-        hat = Acquire(plate)
+        hat = Acquire()
         if not hat then
             return nil
         end
@@ -928,25 +1195,48 @@ local function ShowOnPlate(unit, plate)
     return hat
 end
 
-local function RefreshAll()
-    if not ready then
-        return
-    end
-    local seen = {}
-    for i = 1, 40 do
-        local token = "nameplate" .. i
-        if Exists(token) then
-            local plate = GetPlate(token)
-            if plate then
-                seen[plate] = true
-                if ShouldHat(token) then
-                    ShowOnPlate(token, plate)
-                else
-                    ReleasePlate(plate)
+EachVisiblePlate = function(fn)
+    local found = false
+    if C_NamePlate and C_NamePlate.GetNamePlates then
+        local ok, list = pcall(C_NamePlate.GetNamePlates)
+        if ok and type(list) == "table" then
+            found = true
+            for i = 1, #list do
+                local plate = list[i]
+                if plate and not PlateForbidden(plate) then
+                    fn(plate, TokenOnPlate(plate))
                 end
             end
         end
     end
+    if found then
+        return
+    end
+    for i = 1, 40 do
+        local token = "nameplate" .. i
+        local plate = GetPlate(token)
+        if plate then
+            fn(plate, token)
+        end
+    end
+end
+
+local function RefreshAll()
+    if not ready or not db then
+        return
+    end
+    local seen = {}
+    EachVisiblePlate(function(plate, token)
+        if not token then
+            return
+        end
+        seen[plate] = true
+        if ShouldHat(token) then
+            ShowOnPlate(token, plate)
+        else
+            ReleasePlate(plate)
+        end
+    end)
     local playerPlate = GetPlate("player")
     if playerPlate then
         seen[playerPlate] = true
@@ -964,6 +1254,9 @@ local function RefreshAll()
     end
     for i = 1, #stale do
         ReleasePlate(stale[i])
+    end
+    if RefreshOptions then
+        RefreshOptions()
     end
 end
 
@@ -1128,6 +1421,413 @@ local function StatusText()
     )
 end
 
+local function ApplyStyle(picked, announce)
+    db.style = picked
+    if picked == "random" then
+        if PlayerInGroup() then
+            db.rolledStyle = RollStyle()
+            if announce then
+                AnnounceRoll()
+            end
+        else
+            db.rolledStyle = nil
+            if announce then
+                Print("Random style. A hat is picked the next time a party forms.")
+            end
+        end
+    elseif announce then
+        Print("Style set to " .. STYLES[picked].label .. ".")
+    end
+    RefreshAll()
+end
+
+local function StyleCaption()
+    if db.style == "random" then
+        local rolled = db.rolledStyle and STYLES[db.rolledStyle]
+        if rolled then
+            return "Random (" .. rolled.label .. ")"
+        end
+        return "Random"
+    end
+    local style = STYLES[db.style]
+    return style and style.label or "Party"
+end
+
+local function ShowTextureTest()
+    if not textureTest then
+        textureTest = CreateFrame("Frame", "PartyHatsTextureTest", UIParent)
+        textureTest:SetSize(72, 72)
+        textureTest:SetPoint("CENTER", UIParent, "CENTER", 0, 140)
+        textureTest:SetFrameStrata("TOOLTIP")
+        textureTest:EnableMouse(false)
+        local backdrop = textureTest:CreateTexture(nil, "BACKGROUND")
+        backdrop:SetAllPoints()
+        if backdrop.SetColorTexture then
+            pcall(backdrop.SetColorTexture, backdrop, 0, 0, 0, 0.7)
+        end
+        local icon = textureTest:CreateTexture(nil, "ARTWORK")
+        icon:SetPoint("CENTER")
+        icon:SetSize(64, 64)
+        textureTest.icon = icon
+        local label = textureTest:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        label:SetPoint("TOP", textureTest, "BOTTOM", 0, -4)
+        textureTest.label = label
+    end
+    local path = STYLES.party.hats[1]
+    textureTest.icon:SetTexture(path)
+    local loaded = textureTest.icon.GetTexture and textureTest.icon:GetTexture()
+    if textureTest.label then
+        textureTest.label:SetText(loaded and "PartyHats texture loaded" or "PartyHats texture failed")
+    end
+    textureTest:Show()
+    if loaded then
+        Print("Texture test is in the middle of the screen. File: " .. tostring(loaded))
+    else
+        Print("Texture test frame is up, but the TGA did not load (" .. path .. ").")
+    end
+end
+
+local function HideTextureTest()
+    if textureTest then
+        textureTest:Hide()
+    end
+    Print("Texture test hidden.")
+end
+
+local function ProbeText(fn, ...)
+    if type(fn) ~= "function" then
+        return "missing"
+    end
+    local ok, result = pcall(fn, ...)
+    if not ok then
+        return "error"
+    end
+    if Secret(result) then
+        return "secret"
+    end
+    if result == nil then
+        return "nil"
+    end
+    if type(result) == "boolean" then
+        return result and "yes" or "no"
+    end
+    if type(result) == "number" then
+        return tostring(result)
+    end
+    if type(result) == "string" then
+        return result
+    end
+    return type(result)
+end
+
+local function DebugPlates()
+    if not C_NamePlate or not C_NamePlate.GetNamePlates then
+        Print("C_NamePlate.GetNamePlates is missing on this client.")
+        ShowTextureTest()
+        return
+    end
+    local ok, list = pcall(C_NamePlate.GetNamePlates)
+    if not ok or type(list) ~= "table" then
+        Print("GetNamePlates failed.")
+        ShowTextureTest()
+        return
+    end
+    Print(string.format("%d visible nameplate(s). UnitIsUnit(nameplate, party) is nil on this client; membership uses UnitInParty.", #list))
+    if #list == 0 then
+        Print("No nameplates returned. Stand near a party member with friendly nameplates on.")
+    end
+    for i = 1, #list do
+        local plate = list[i]
+        if PlateForbidden(plate) then
+            Print(string.format("%d: forbidden. Addons cannot attach to this plate.", i))
+        else
+            local token = TokenOnPlate(plate) or "?"
+            local hat = hatsByPlate[plate]
+            local hatState = "hat=none"
+            if hat and hat.outer then
+                local shown = hat.outer.IsShown and hat.outer:IsShown()
+                local width = hat.outer.GetWidth and hat.outer:GetWidth() or 0
+                hatState = string.format("hat=%s w=%.0f", shown and "shown" or "hidden", width)
+            end
+            local party = ProbeText(UnitInParty, token)
+            Print(string.format(
+                "%d %s member=%s inParty=%s inRaid=%s vsParty1=%s vsPlayer=%s vsTarget=%s %s",
+                i,
+                token,
+                (party == "yes" or InGroupUnit(token)) and "yes" or "no",
+                party,
+                ProbeText(UnitInRaid, token),
+                ProbeText(UnitIsUnit, token, "party1"),
+                ProbeText(UnitIsUnit, token, "player"),
+                ProbeText(UnitIsUnit, token, "target"),
+                hatState
+            ))
+        end
+    end
+    ShowTextureTest()
+end
+
+local optionChecks = {}
+local optionSlider
+local optionStyleText
+local optionStyleDrop
+
+local function ChooseStyle(key)
+    if not STYLES[key] and key ~= "random" then
+        return
+    end
+    ApplyStyle(key, false)
+end
+
+local function MakeCheck(parent, name, label, x, y, getter, setter)
+    local box = CreateFrame("CheckButton", name, parent, "UICheckButtonTemplate")
+    box:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+    local text = box.Text or _G[name .. "Text"]
+    if text and text.SetText then
+        text:SetText(label)
+        if text.SetPoint then
+            text:SetPoint("LEFT", box, "RIGHT", 2, 0)
+        end
+    end
+    box:SetScript("OnClick", function(self)
+        if self._lock then
+            return
+        end
+        setter(self:GetChecked() and true or false)
+        RefreshAll()
+    end)
+    optionChecks[#optionChecks + 1] = {
+        box = box,
+        getter = getter,
+    }
+    return box
+end
+
+local function MakeButton(parent, label, x, y, onClick)
+    local button = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    button:SetSize(148, 22)
+    button:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
+    button:SetText(label)
+    button:SetScript("OnClick", onClick)
+    return button
+end
+
+local function BuildOptions()
+    if optionsPanel or not db then
+        return
+    end
+    local built, problem = pcall(function()
+        local panel = CreateFrame("Frame")
+        panel.name = "PartyHats"
+        optionsPanel = panel
+
+        local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+        title:SetPoint("TOPLEFT", 16, -16)
+        title:SetText("PartyHats")
+
+        local note = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        note:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
+        note:SetWidth(480)
+        note:SetJustifyH("LEFT")
+        note:SetText(
+            "Hats sit on the left edge of party nameplates. "
+            .. "Friendly nameplates must be on (Shift+V). "
+            .. "Instances block changes to friendly plates."
+        )
+
+        MakeCheck(panel, "PartyHatsCheckEnable", "Enable hats", 16, -70, function()
+            return db.enabled
+        end, function(value)
+            db.enabled = value
+            if not value then
+                ReleaseAll()
+            end
+        end)
+        MakeCheck(panel, "PartyHatsCheckLeader", "Leader mark (gold star)", 16, -98, function()
+            return db.showLeader
+        end, function(value)
+            db.showLeader = value
+        end)
+        MakeCheck(panel, "PartyHatsCheckEffects", "Level-up sparkle and join confetti", 16, -126, function()
+            return db.effects
+        end, function(value)
+            db.effects = value
+        end)
+        MakeCheck(panel, "PartyHatsCheckSelf", "Show a hat on your own nameplate", 16, -154, function()
+            return db.showSelf
+        end, function(value)
+            db.showSelf = value
+        end)
+
+        local styleLabel = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+        styleLabel:SetPoint("TOPLEFT", 16, -196)
+        styleLabel:SetText("Style")
+
+        if UIDropDownMenu_Initialize and UIDropDownMenu_CreateInfo and UIDropDownMenu_AddButton then
+            local drop = CreateFrame("Frame", "PartyHatsStyleDrop", panel, "UIDropDownMenuTemplate")
+            drop:SetPoint("TOPLEFT", styleLabel, "BOTTOMLEFT", -16, -2)
+            UIDropDownMenu_SetWidth(drop, 180)
+            UIDropDownMenu_Initialize(drop, function()
+                local keys = { "party", "christmas", "random" }
+                for i = 1, #keys do
+                    local key = keys[i]
+                    local info = UIDropDownMenu_CreateInfo()
+                    info.text = key == "random" and "Random" or STYLES[key].label
+                    info.checked = db.style == key
+                    info.func = function()
+                        ChooseStyle(key)
+                        UIDropDownMenu_SetText(drop, StyleCaption())
+                    end
+                    UIDropDownMenu_AddButton(info)
+                end
+            end)
+            UIDropDownMenu_SetText(drop, StyleCaption())
+            optionStyleDrop = drop
+        else
+            local cycle = MakeButton(panel, StyleCaption(), 16, -214, function(self)
+                local order = { "party", "christmas", "random" }
+                local nextKey = order[1]
+                for i = 1, #order do
+                    if db.style == order[i] then
+                        nextKey = order[(i % #order) + 1]
+                    end
+                end
+                ChooseStyle(nextKey)
+                self:SetText(StyleCaption())
+            end)
+            optionStyleText = cycle
+        end
+
+        local slider = CreateFrame("Slider", "PartyHatsScaleSlider", panel, "OptionsSliderTemplate")
+        slider:SetPoint("TOPLEFT", 24, -280)
+        slider:SetWidth(220)
+        slider:SetMinMaxValues(0.2, 3)
+        slider:SetValueStep(0.05)
+        if slider.SetObeyStepOnDrag then
+            slider:SetObeyStepOnDrag(true)
+        end
+        local low = _G["PartyHatsScaleSliderLow"]
+        local high = _G["PartyHatsScaleSliderHigh"]
+        local caption = _G["PartyHatsScaleSliderText"]
+        if low then
+            low:SetText("0.2")
+        end
+        if high then
+            high:SetText("3")
+        end
+        if caption then
+            caption:SetText("Scale " .. FormatNumber(db.scale))
+        end
+        slider:SetScript("OnValueChanged", function(self, value)
+            if self._lock then
+                return
+            end
+            db.scale = Clamp(value, 0.2, 3)
+            if caption then
+                caption:SetText("Scale " .. FormatNumber(db.scale))
+            end
+            RefreshAll()
+        end)
+        optionSlider = slider
+
+        MakeButton(panel, "Hat target", 16, -330, function()
+            db.testMode = not db.testMode
+            Print("Test mode " .. (db.testMode and "on." or "off."))
+            RefreshAll()
+        end)
+        MakeButton(panel, "Test level-up", 176, -330, function()
+            TestEffect("levelup")
+        end)
+        MakeButton(panel, "Test join", 336, -330, function()
+            TestEffect("join")
+        end)
+        MakeButton(panel, "Texture test", 16, -358, function()
+            if textureTest and textureTest:IsShown() then
+                HideTextureTest()
+            else
+                ShowTextureTest()
+            end
+        end)
+
+        panel.OnRefresh = function()
+            RefreshOptions()
+        end
+        panel.refresh = panel.OnRefresh
+
+        if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then
+            local category = Settings.RegisterCanvasLayoutCategory(panel, "PartyHats")
+            category.ID = "PartyHats"
+            Settings.RegisterAddOnCategory(category)
+            if category.GetID then
+                optionsCategoryID = category:GetID()
+            else
+                optionsCategoryID = "PartyHats"
+            end
+        elseif InterfaceOptions_AddCategory then
+            InterfaceOptions_AddCategory(panel)
+            optionsCategoryID = "PartyHats"
+        end
+    end)
+    if not built then
+        optionsPanel = nil
+        local detail = ""
+        if type(problem) == "string" then
+            detail = " " .. problem:sub(1, 160)
+        end
+        Print("PartyHats options could not be created." .. detail)
+        return
+    end
+    RefreshOptions()
+end
+
+local function OpenConfig()
+    if not optionsPanel then
+        BuildOptions()
+    end
+    if not optionsPanel then
+        Print("Open Game Menu, Interface, AddOns, and select PartyHats.")
+        return
+    end
+    RefreshOptions()
+    if Settings and Settings.OpenToCategory then
+        local id = optionsCategoryID or "PartyHats"
+        if not pcall(Settings.OpenToCategory, id) then
+            pcall(Settings.OpenToCategory, "PartyHats")
+        end
+    elseif InterfaceOptionsFrame_OpenToCategory then
+        InterfaceOptionsFrame_OpenToCategory(optionsPanel)
+        InterfaceOptionsFrame_OpenToCategory(optionsPanel)
+    else
+        Print("Open Game Menu, Interface, AddOns, and select PartyHats.")
+    end
+end
+
+RefreshOptions = function()
+    if not db or not optionsPanel then
+        return
+    end
+    for i = 1, #optionChecks do
+        local entry = optionChecks[i]
+        entry.box._lock = true
+        entry.box:SetChecked(entry.getter() and true or false)
+        entry.box._lock = nil
+    end
+    if optionSlider then
+        optionSlider._lock = true
+        optionSlider:SetValue(db.scale)
+        optionSlider._lock = nil
+        local caption = _G["PartyHatsScaleSliderText"]
+        if caption then
+            caption:SetText("Scale " .. FormatNumber(db.scale))
+        end
+    end
+    if optionStyleDrop and UIDropDownMenu_SetText then
+        UIDropDownMenu_SetText(optionStyleDrop, StyleCaption())
+    elseif optionStyleText then
+        optionStyleText:SetText(StyleCaption())
+    end
+end
+
 local function PrintHelp()
     Print("Hats on party nameplates. Friendly nameplates must be on (Shift+V).")
     Print("/partyhats on|off  -  toggle hats.  /partyhats status")
@@ -1136,6 +1836,7 @@ local function PrintHelp()
     Print("/partyhats leader on|off  -  gold star on the group leader (default on).")
     Print("/partyhats effects on|off  -  level-up sparkle and join confetti.")
     Print("/partyhats self on|off  -  your own nameplate (default on).")
+    Print("/partyhats config  -  options panel.  /partyhats debug  -  plate list and a texture test.")
     Print("/partyhats test  -  also hat your target.  test levelup  |  test join")
 end
 
@@ -1156,7 +1857,7 @@ local function SetToggle(option, command, label, arg)
     RefreshAll()
 end
 
-local function TestEffect(kind)
+TestEffect = function(kind)
     if not Exists("target") then
         Print("Target a unit with a visible nameplate first.")
         return
@@ -1252,19 +1953,15 @@ local function HandleSlash(msg)
             Print("Unknown style. Use party, christmas, or random.")
             return
         end
-        db.style = picked
-        if picked == "random" then
-            if PlayerInGroup() then
-                db.rolledStyle = RollStyle()
-                AnnounceRoll()
-            else
-                db.rolledStyle = nil
-                Print("Random style. A hat is picked the next time a party forms.")
-            end
+        ApplyStyle(picked, true)
+    elseif cmd == "config" or cmd == "options" or cmd == "settings" then
+        OpenConfig()
+    elseif cmd == "debug" then
+        if rest == "hide" then
+            HideTextureTest()
         else
-            Print("Style set to " .. STYLES[picked].label .. ".")
+            DebugPlates()
         end
-        RefreshAll()
     elseif cmd == "leader" then
         SetToggle("showLeader", "leader", "Leader mark", rest)
     elseif cmd == "effects" or cmd == "effect" then
@@ -1302,11 +1999,26 @@ local function OnEnteringWorld()
     suppressUntil = GetTime() + 2
     QuietSnapshot()
     RefreshAll()
+    After(0.5, RefreshAll)
+    After(1.5, RefreshAll)
     After(2.2, function()
         if db.style == "random" and not PlayerInGroup() then
             db.rolledStyle = nil
             RefreshAll()
         end
+    end)
+end
+
+local rescanQueued = false
+local function QueueRescan()
+    if rescanQueued then
+        return
+    end
+    rescanQueued = true
+    After(0.2, function()
+        rescanQueued = false
+        RefreshAll()
+        After(0.8, RefreshAll)
     end)
 end
 
@@ -1325,6 +2037,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
     if event == "ADDON_LOADED" then
         if arg1 == ADDON then
             InitDB()
+            BuildOptions()
         end
         return
     end
@@ -1336,12 +2049,13 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
     elseif event == "GROUP_ROSTER_UPDATE" then
         OnRoster()
     elseif event == "NAME_PLATE_UNIT_ADDED" then
-        if arg1 and ShouldHat(arg1) then
+        if arg1 then
             local plate = GetPlate(arg1)
-            if plate then
+            if plate and ShouldHat(arg1) then
                 ShowOnPlate(arg1, plate)
             end
         end
+        QueueRescan()
     elseif event == "NAME_PLATE_UNIT_REMOVED" then
         if arg1 then
             local plate = tokenToPlate[arg1]
