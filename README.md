@@ -1,4 +1,4 @@
-# PartyHats
+# Party Hats
 
 Party hats for party nameplates. When a nameplate belongs to someone in your party (or raid), a small hat sits on the **left corner** of that nameplate, tilted about 30 degrees to the left. It comes off when they leave the group or the nameplate goes away.
 
@@ -14,7 +14,7 @@ The default look is a striped cone with a pom-pom and a thin elastic. Christmas 
    The retail, Wrath, or Cataclysm folders will not load it.
 
 2. Restart the game, or `/reload` if you copied it in while the client was open.
-3. Enable **PartyHats** in the add-on list. If it shows as out of date, tick **Load out of date AddOns**. The TOC lists Classic Era 1.15.x (`11500`–`11512`) and WoW Forever (`16000`–`16002`).
+3. Enable **Party Hats** in the add-on list. The folder name stays `PartyHats`. If it shows as out of date, tick **Load out of date AddOns**. The TOC lists Classic Era 1.15.x (`11500`–`11512`) and WoW Forever (`16000`–`16002`).
 
 Friendly nameplates have to be visible or there is nothing to hang a hat on. Press **Shift+V** until friendly nameplates are on, or enable them under Interface options.
 
@@ -24,7 +24,7 @@ Your own hat only appears if the client is drawing a personal nameplate for you.
 
 ## Slash commands
 
-`/partyhats` toggles the addon and prints the current settings. `/partyhats help` lists these.
+`/partyhats` toggles the addon and prints the current settings. `/pl` is the same command, including every subcommand. `/partyhats help` lists these.
 
 | Command | What it does |
 | --- | --- |
@@ -44,7 +44,7 @@ Your own hat only appears if the client is drawing a personal nameplate for you.
 | `/partyhats config` | Open the AddOns options page. |
 | `/partyhats debug` | List every visible nameplate and whether it has a hat, and show a hat texture in the middle of the screen. `/partyhats debug hide` removes that texture. |
 
-The same controls are under **Game Menu → Interface → AddOns → PartyHats** (enable, style, scale, leader mark, effects, own hat, and the test buttons).
+The same controls are under **Game Menu → Interface → AddOns → Party Hats** (enable, style, scale, leader mark, effects, own hat, and the test buttons).
 
 `cone`, `xmas`, `santa`, and `roll` are accepted as style names.
 
@@ -91,7 +91,7 @@ That needs [Pillow](https://python-pillow.org/). The game itself does not.
 
 ## What the addon will not touch
 
-Nameplate frames are protected. PartyHats never calls `SetPoint`, `SetScale`, `Show`, or `Hide` on Blizzard's plate. It parents its own frame and, when it can, anchors that frame to the health bar or the name text. Plates that report `IsForbidden()` are ignored. On the Forever client, secret unit values are checked before they are compared, and a secret result simply skips that hat instead of throwing.
+Nameplate frames are protected. Party Hats never calls `SetPoint`, `SetScale`, `Show`, or `Hide` on Blizzard's plate. It parents its own frame and, when it can, anchors that frame to the health bar or the name text. Plates that report `IsForbidden()` are ignored. On the Forever client, secret unit values are checked before they are compared, and a secret result simply skips that hat instead of throwing.
 
 ## Layout
 

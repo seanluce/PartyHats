@@ -4,6 +4,7 @@ codes = true
 globals = {
     "PartyHatsDB",
     "SLASH_PARTYHATS1",
+    "SLASH_PARTYHATS2",
     "SlashCmdList",
 }
 read_globals = {

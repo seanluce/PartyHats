@@ -6,6 +6,7 @@
 -- are skipped.
 
 local ADDON = "PartyHats"
+local DISPLAY_NAME = "Party Hats"
 local MEDIA = "Interface\\AddOns\\PartyHats\\media\\"
 
 -- Scale 1 draws the hat about as tall as the name text. The saved default is
@@ -108,7 +109,7 @@ local TestEffect
 
 local function Print(msg)
     if DEFAULT_CHAT_FRAME then
-        DEFAULT_CHAT_FRAME:AddMessage("|cff7ec8ffPartyHats|r: " .. msg)
+        DEFAULT_CHAT_FRAME:AddMessage("|cff7ec8ff" .. DISPLAY_NAME .. "|r: " .. msg)
     end
 end
 
@@ -1477,7 +1478,7 @@ local function ShowTextureTest()
     textureTest.icon:SetTexture(path)
     local loaded = textureTest.icon.GetTexture and textureTest.icon:GetTexture()
     if textureTest.label then
-        textureTest.label:SetText(loaded and "PartyHats texture loaded" or "PartyHats texture failed")
+        textureTest.label:SetText(loaded and (DISPLAY_NAME .. " texture loaded") or (DISPLAY_NAME .. " texture failed"))
     end
     textureTest:Show()
     if loaded then
@@ -1618,12 +1619,12 @@ local function BuildOptions()
     end
     local built, problem = pcall(function()
         local panel = CreateFrame("Frame")
-        panel.name = "PartyHats"
+        panel.name = DISPLAY_NAME
         optionsPanel = panel
 
         local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
         title:SetPoint("TOPLEFT", 16, -16)
-        title:SetText("PartyHats")
+        title:SetText(DISPLAY_NAME)
 
         local note = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
         note:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
@@ -1755,17 +1756,17 @@ local function BuildOptions()
         panel.refresh = panel.OnRefresh
 
         if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then
-            local category = Settings.RegisterCanvasLayoutCategory(panel, "PartyHats")
-            category.ID = "PartyHats"
+            local category = Settings.RegisterCanvasLayoutCategory(panel, DISPLAY_NAME)
+            category.ID = DISPLAY_NAME
             Settings.RegisterAddOnCategory(category)
             if category.GetID then
                 optionsCategoryID = category:GetID()
             else
-                optionsCategoryID = "PartyHats"
+                optionsCategoryID = DISPLAY_NAME
             end
         elseif InterfaceOptions_AddCategory then
             InterfaceOptions_AddCategory(panel)
-            optionsCategoryID = "PartyHats"
+            optionsCategoryID = DISPLAY_NAME
         end
     end)
     if not built then
@@ -1774,7 +1775,7 @@ local function BuildOptions()
         if type(problem) == "string" then
             detail = " " .. problem:sub(1, 160)
         end
-        Print("PartyHats options could not be created." .. detail)
+        Print(DISPLAY_NAME .. " options could not be created." .. detail)
         return
     end
     RefreshOptions()
@@ -1785,20 +1786,20 @@ local function OpenConfig()
         BuildOptions()
     end
     if not optionsPanel then
-        Print("Open Game Menu, Interface, AddOns, and select PartyHats.")
+        Print("Open Game Menu, Interface, AddOns, and select " .. DISPLAY_NAME .. ".")
         return
     end
     RefreshOptions()
     if Settings and Settings.OpenToCategory then
-        local id = optionsCategoryID or "PartyHats"
+        local id = optionsCategoryID or DISPLAY_NAME
         if not pcall(Settings.OpenToCategory, id) then
-            pcall(Settings.OpenToCategory, "PartyHats")
+            pcall(Settings.OpenToCategory, DISPLAY_NAME)
         end
     elseif InterfaceOptionsFrame_OpenToCategory then
         InterfaceOptionsFrame_OpenToCategory(optionsPanel)
         InterfaceOptionsFrame_OpenToCategory(optionsPanel)
     else
-        Print("Open Game Menu, Interface, AddOns, and select PartyHats.")
+        Print("Open Game Menu, Interface, AddOns, and select " .. DISPLAY_NAME .. ".")
     end
 end
 
@@ -1830,6 +1831,7 @@ end
 
 local function PrintHelp()
     Print("Hats on party nameplates. Friendly nameplates must be on (Shift+V).")
+    Print("/partyhats or /pl. Every command below works with either.")
     Print("/partyhats on|off  -  toggle hats.  /partyhats status")
     Print("/partyhats scale <n>  -  size. 1 matches the name text; default is 0.75.")
     Print("/partyhats style party|christmas|random  -  random rolls once per party.")
@@ -2074,4 +2076,5 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
 end)
 
 SLASH_PARTYHATS1 = "/partyhats"
+SLASH_PARTYHATS2 = "/pl"
 SlashCmdList.PARTYHATS = HandleSlash
