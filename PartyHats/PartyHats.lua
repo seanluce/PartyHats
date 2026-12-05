@@ -101,6 +101,8 @@ local forceHat = {}
 local hatsByPlate = {}
 local tokenToPlate = {}
 local tokenByPlate = {}
+local guidToPlate = {}
+local removeSerial = {}
 local pool = {}
 local RefreshOptions
 local optionsPanel
@@ -371,7 +373,23 @@ local function InGroupUnit(unit)
     if GroupIndexFromGUID(unit) then
         return true
     end
+    local guid = PlainGUID(unit)
+    if guid and roster[guid] then
+        local mine = PlainGUID("player")
+        if not mine or guid ~= mine then
+            return true
+        end
+    end
     return false
+end
+
+local function IsPlayerUnit(unit)
+    if unit == "player" or SafeIsUnit(unit, "player") then
+        return true
+    end
+    local guid = PlainGUID(unit)
+    local mine = PlainGUID("player")
+    return guid and mine and guid == mine or false
 end
 
 local function GroupIndex(unit)
@@ -447,7 +465,7 @@ local function ShouldHat(unit)
     if ExistsState(unit) == false then
         return false
     end
-    if SafeIsUnit(unit, "player") then
+    if IsPlayerUnit(unit) then
         if not db.showSelf then
             return false
         end
@@ -466,6 +484,30 @@ local function ShouldHat(unit)
         return true
     end
     return InGroupUnit(unit)
+end
+
+-- True only when the unit is on screen and is definitely not someone we hat.
+-- A secret or missing answer is not a no: the next scan will try again.
+local function HatDenied(unit)
+    if not unit or ExistsState(unit) ~= true then
+        return false
+    end
+    if IsPlayerUnit(unit) then
+        return not db.showSelf or not db.enabled
+    end
+    if InGroupUnit(unit) or forceHat[unit] then
+        return false
+    end
+    if db.testMode and SafeIsUnit(unit, "target") then
+        return false
+    end
+    if PlainBool(UnitInParty, unit) == false and not GroupIndexFromGUID(unit) then
+        local raid = PlainNumber(UnitInRaid, unit)
+        if not raid or raid <= 0 then
+            return true
+        end
+    end
+    return false
 end
 
 local function VariantIndex(unit)
@@ -502,7 +544,34 @@ local function GetPlate(unit)
     return plate
 end
 
+local function SameFrame(a, b)
+    if a == b then
+        return true
+    end
+    if not a or not b or not a.GetName or not b.GetName then
+        return false
+    end
+    local okA, nameA = pcall(a.GetName, a)
+    local okB, nameB = pcall(b.GetName, b)
+    return okA and okB and type(nameA) == "string" and nameA ~= "" and nameA == nameB
+end
+
 local function TokenOnPlate(plate)
+    -- The live nameplate token wins. A recycled plate keeps a stale unitToken
+    -- field, and trusting that field makes the rescan release the new hat.
+    local bound = tokenByPlate[plate]
+    if type(bound) == "string" and SameFrame(GetPlate(bound), plate) then
+        return bound
+    end
+    for i = 1, 40 do
+        local token = "nameplate" .. i
+        if SameFrame(GetPlate(token), plate) then
+            return token
+        end
+    end
+    if SameFrame(GetPlate("player"), plate) then
+        return "player"
+    end
     local fields = { plate.unitToken, plate.namePlateUnitToken }
     if plate.UnitFrame then
         fields[#fields + 1] = plate.UnitFrame.unit
@@ -511,20 +580,14 @@ local function TokenOnPlate(plate)
     end
     for i = 1, #fields do
         local value = fields[i]
-        if type(value) == "string" and not Secret(value) and value ~= "" then
+        if type(value) == "string" and not Secret(value) and value ~= "" and SameFrame(GetPlate(value), plate) then
             return value
         end
     end
     if plate.GetUnit then
         local ok, unit = pcall(plate.GetUnit, plate)
-        if ok and type(unit) == "string" and not Secret(unit) and unit ~= "" then
+        if ok and type(unit) == "string" and not Secret(unit) and unit ~= "" and SameFrame(GetPlate(unit), plate) then
             return unit
-        end
-    end
-    for i = 1, 40 do
-        local token = "nameplate" .. i
-        if GetPlate(token) == plate then
-            return token
         end
     end
     return nil
@@ -1035,10 +1098,15 @@ local function ReleasePlate(plate)
     if hat.token and tokenToPlate[hat.token] == plate then
         tokenToPlate[hat.token] = nil
     end
+    if hat.guid and guidToPlate[hat.guid] == plate then
+        guidToPlate[hat.guid] = nil
+    end
     tokenByPlate[plate] = nil
     hat.token = nil
+    hat.guid = nil
     hat.plate = nil
     hat.anchor = nil
+    hat.anchored = nil
     hat.follow = false
     Bump(hat)
     ResetInner(hat)
@@ -1195,6 +1263,14 @@ local function ApplyLook(hat, unit)
 end
 
 local function ShowOnPlate(unit, plate)
+    local guid = PlainGUID(unit)
+    if guid then
+        local previous = guidToPlate[guid]
+        if previous and previous ~= plate then
+            -- The nameplate frame was replaced. Drop the hat on the old one.
+            ReleasePlate(previous)
+        end
+    end
     Bind(unit, plate)
     local hat = hatsByPlate[plate]
     local fresh = false
@@ -1207,11 +1283,15 @@ local function ShowOnPlate(unit, plate)
         fresh = true
     end
     hat.token = unit
+    hat.guid = guid
+    if guid then
+        guidToPlate[guid] = plate
+    end
     hat.plate = plate
     PlaceHat(hat, plate)
     ApplyLook(hat, unit)
     hat.outer:Show()
-    local guid = PlainGUID(unit)
+    -- Confetti is armed by a roster join, not by a nameplate coming back.
     local celebrate = false
     if guid and pendingJoin[guid] then
         if db.effects and GetTime() <= pendingJoin[guid] then
@@ -1256,40 +1336,74 @@ EachVisiblePlate = function(fn)
     end
 end
 
-local function RefreshAll()
-    if not ready or not db then
+local function HatIsShown(hat)
+    if not hat or not hat.outer or not hat.outer.IsShown then
+        return false
+    end
+    local ok, shown = pcall(hat.outer.IsShown, hat.outer)
+    return ok and shown and true or false
+end
+
+-- Walk the live nameplate tokens. GetNamePlates() frames on Forever often do
+-- not match GetNamePlateForUnit, and a recycled plate's unitToken field lies,
+-- so those are not the source of truth.
+local function RescanPlates()
+    if not ready or not db or not db.enabled then
         return
     end
     local seen = {}
-    EachVisiblePlate(function(plate, token)
-        if not token then
+    local function consider(token)
+        local plate = GetPlate(token)
+        if not plate then
             return
         end
         seen[plate] = true
         if ShouldHat(token) then
-            ShowOnPlate(token, plate)
-        else
+            local hat = hatsByPlate[plate]
+            if not hat or hat.token ~= token or not HatIsShown(hat) then
+                ShowOnPlate(token, plate)
+            else
+                ApplyLook(hat, token)
+            end
+        elseif HatDenied(token) and hatsByPlate[plate] then
             ReleasePlate(plate)
-        end
-    end)
-    local playerPlate = GetPlate("player")
-    if playerPlate then
-        seen[playerPlate] = true
-        if ShouldHat("player") then
-            ShowOnPlate("player", playerPlate)
-        else
-            ReleasePlate(playerPlate)
+            seen[plate] = nil
         end
     end
+    for i = 1, 40 do
+        consider("nameplate" .. i)
+    end
+    consider("player")
     local stale = {}
-    for plate in pairs(hatsByPlate) do
+    local moves = {}
+    for plate, hat in pairs(hatsByPlate) do
         if not seen[plate] then
-            stale[#stale + 1] = plate
+            local token = hat.token
+            local live = token and GetPlate(token)
+            if live and live ~= plate then
+                stale[#stale + 1] = plate
+                moves[#moves + 1] = { token, live }
+            elseif not live then
+                stale[#stale + 1] = plate
+            end
         end
     end
     for i = 1, #stale do
         ReleasePlate(stale[i])
     end
+    for i = 1, #moves do
+        local token, plate = moves[i][1], moves[i][2]
+        if ShouldHat(token) then
+            ShowOnPlate(token, plate)
+        end
+    end
+end
+
+local function RefreshAll()
+    if not ready or not db then
+        return
+    end
+    RescanPlates()
     if RefreshOptions then
         RefreshOptions()
     end
@@ -2109,6 +2223,9 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
         OnRoster()
     elseif event == "NAME_PLATE_UNIT_ADDED" then
         if arg1 then
+            -- Cancel a removal queued for this token. Blizzard reuses nameplateN
+            -- and can deliver REMOVED after the next ADDED.
+            removeSerial[arg1] = (removeSerial[arg1] or 0) + 1
             local plate = GetPlate(arg1)
             if plate and ShouldHat(arg1) then
                 ShowOnPlate(arg1, plate)
@@ -2117,11 +2234,31 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
         QueueRescan()
     elseif event == "NAME_PLATE_UNIT_REMOVED" then
         if arg1 then
-            local plate = tokenToPlate[arg1]
-            tokenToPlate[arg1] = nil
-            if plate and tokenByPlate[plate] == arg1 then
-                ReleasePlate(plate)
-            end
+            local unit = arg1
+            removeSerial[unit] = (removeSerial[unit] or 0) + 1
+            local serial = removeSerial[unit]
+            local plate = tokenToPlate[unit]
+            After(0, function()
+                if removeSerial[unit] ~= serial then
+                    return
+                end
+                local live = GetPlate(unit)
+                if live and live ~= plate then
+                    -- This token was handed to a new frame. Drop the old hat only.
+                    if plate and hatsByPlate[plate] then
+                        ReleasePlate(plate)
+                    end
+                    return
+                end
+                if live and Shown(live) then
+                    return
+                end
+                if plate and hatsByPlate[plate] and tokenByPlate[plate] == unit then
+                    ReleasePlate(plate)
+                elseif tokenToPlate[unit] == plate then
+                    tokenToPlate[unit] = nil
+                end
+            end)
         end
     elseif event == "PARTY_LEADER_CHANGED" or event == "PLAYER_TARGET_CHANGED" or event == "PLAYER_REGEN_ENABLED" then
         RefreshAll()
@@ -2135,3 +2272,22 @@ end)
 SLASH_PARTYHATS1 = "/partyhats"
 SLASH_PARTYHATS2 = "/ph"
 SlashCmdList.PARTYHATS = HandleSlash
+
+-- Plates that leave the screen and come back do not always deliver a usable
+-- NAME_PLATE_UNIT_ADDED. A short scan puts the hat back without replaying join.
+if C_Timer and C_Timer.NewTicker then
+    C_Timer.NewTicker(0.5, function()
+        RescanPlates()
+    end)
+else
+    local watch = CreateFrame("Frame")
+    local elapsed = 0
+    watch:SetScript("OnUpdate", function(_, dt)
+        elapsed = elapsed + (dt or 0)
+        if elapsed < 0.5 then
+            return
+        end
+        elapsed = 0
+        RescanPlates()
+    end)
+end
