@@ -17,6 +17,20 @@ local VISIBLE = 0.90
 local BOTTOM_INSET = 0.08
 local TILT_NUDGE = 0.12
 
+-- Clockwise degrees added on top of the tilt painted into the textures.
+-- 0 is the shipped art. Positive turns the tip to the right.
+local ROTATION_MIN = -90
+local ROTATION_MAX = 90
+
+-- Hat TGAs are 256 square. The painted 128 art is placed so the brim center
+-- (BRIM_X, BRIM_Y in that original square, origin at the top-left) sits on
+-- the canvas center. Rotation turns around that point, and the transparent
+-- margin keeps a ±90° turn inside the texture instead of cropping it.
+local TEX_SRC = 128
+local TEX_PAD = 256
+local BRIM_X = 66
+local BRIM_Y = 96
+
 -- Styles are a registry. Add a key, point it at textures in media/, and
 -- /partyhats style random will pick it up. "random" is a mode, not an entry.
 local STYLES = {
@@ -84,7 +98,7 @@ local DEFAULTS = {
     style = "party",
     showLeader = true,
     effects = true,
-    showSelf = true,
+    rotation = 0,
 }
 
 local db
@@ -147,6 +161,14 @@ end
 
 local function FormatNumber(value)
     return string.format("%.2f", value)
+end
+
+local function FormatDegrees(value)
+    return string.format("%d°", math.floor((value or 0) + 0.5))
+end
+
+local function Snap(value, step)
+    return math.floor(value / step + 0.5) * step
 end
 
 local function After(delay, fn)
@@ -383,6 +405,8 @@ local function InGroupUnit(unit)
     return false
 end
 
+-- The player is never decorated. WoW Forever has no personal nameplate, and
+-- the old self-hat option was removed.
 local function IsPlayerUnit(unit)
     if unit == "player" or SafeIsUnit(unit, "player") then
         return true
@@ -450,7 +474,7 @@ local function WantsLeaderHat(unit)
     if db.testMode and SafeIsUnit(unit, "target") then
         return true
     end
-    -- Solo has no leader. Your own hat keeps the normal rotation.
+    -- Solo has no group leader, so nobody wears gold.
     if not PlayerInGroup() then
         return false
     end
@@ -465,15 +489,6 @@ local function ShouldHat(unit)
     if ExistsState(unit) == false then
         return false
     end
-    if IsPlayerUnit(unit) then
-        if not db.showSelf then
-            return false
-        end
-        if not db.enabled then
-            return forceHat[unit] and true or false
-        end
-        return true
-    end
     if forceHat[unit] then
         return true
     end
@@ -482,6 +497,9 @@ local function ShouldHat(unit)
     end
     if db.testMode and SafeIsUnit(unit, "target") then
         return true
+    end
+    if IsPlayerUnit(unit) then
+        return false
     end
     return InGroupUnit(unit)
 end
@@ -492,13 +510,16 @@ local function HatDenied(unit)
     if not unit or ExistsState(unit) ~= true then
         return false
     end
-    if IsPlayerUnit(unit) then
-        return not db.showSelf or not db.enabled
-    end
-    if InGroupUnit(unit) or forceHat[unit] then
+    if forceHat[unit] then
         return false
     end
     if db.testMode and SafeIsUnit(unit, "target") then
+        return false
+    end
+    if IsPlayerUnit(unit) then
+        return true
+    end
+    if InGroupUnit(unit) then
         return false
     end
     if PlainBool(UnitInParty, unit) == false and not GroupIndexFromGUID(unit) then
@@ -568,9 +589,6 @@ local function TokenOnPlate(plate)
         if SameFrame(GetPlate(token), plate) then
             return token
         end
-    end
-    if SameFrame(GetPlate("player"), plate) then
-        return "player"
     end
     local fields = { plate.unitToken, plate.namePlateUnitToken }
     if plate.UnitFrame then
@@ -673,7 +691,7 @@ local function FindToken(unit)
     if not unit then
         return nil
     end
-    if (unit:match("^nameplate%d+$") or unit == "player") and GetPlate(unit) then
+    if unit:match("^nameplate%d+$") and GetPlate(unit) then
         return unit
     end
     local found
@@ -695,9 +713,6 @@ local function FindToken(unit)
         if GetPlate(token) and (token == unit or SafeIsUnit(token, unit)) then
             return token
         end
-    end
-    if SafeIsUnit(unit, "player") and GetPlate("player") then
-        return "player"
     end
     return nil
 end
@@ -1055,6 +1070,72 @@ local function PlayJoin(hat)
     PlayConfetti(hat)
 end
 
+-- Draw the padded texture so the original 128 art still covers the hat
+-- frame, with the brim at the texture center. The extra texels are the room
+-- SetRotation needs when the tip swings.
+local function LayoutIcon(hat, size)
+    if not size or size < 1 then
+        size = hat.size or 24
+    end
+    local pasteX = (TEX_PAD * 0.5) - BRIM_X
+    local pasteY = (TEX_PAD * 0.5) - BRIM_Y
+    local widget = size * (TEX_PAD / TEX_SRC)
+    hat.icon:ClearAllPoints()
+    hat.icon:SetSize(widget, widget)
+    hat.icon:SetPoint("TOPLEFT", hat.inner, "TOPLEFT", -(pasteX / TEX_SRC) * size, (pasteY / TEX_SRC) * size)
+end
+
+local function HatDegrees()
+    local degrees = db and db.rotation or 0
+    if type(degrees) ~= "number" then
+        return 0
+    end
+    return degrees
+end
+
+-- Positive saved degrees are clockwise. Both client APIs treat positive as
+-- counter-clockwise, so the angle is negated. The pivot is the texture center,
+-- which the padded art places on the brim.
+local function ApplyIconRotation(icon)
+    if not icon then
+        return
+    end
+    local degrees = HatDegrees()
+    local radians = -math.rad(degrees)
+    if icon.SetRotation then
+        if pcall(icon.SetRotation, icon, radians, 0.5, 0.5) or pcall(icon.SetRotation, icon, radians) then
+            if icon.spinGroup then
+                pcall(icon.spinGroup.Stop, icon.spinGroup)
+            end
+            icon.spinDegrees = nil
+            return
+        end
+    end
+    if icon.spinGroup and icon.spinDegrees == degrees then
+        return
+    end
+    local ok = pcall(function()
+        if not icon.spinGroup then
+            local group = icon:CreateAnimationGroup()
+            local spin = group:CreateAnimation("Rotation")
+            spin:SetDuration(0.01)
+            spin:SetSmoothing("NONE")
+            -- Hold the final angle. A finished animation would snap back to 0.
+            spin:SetEndDelay(86400)
+            pcall(spin.SetOrigin, spin, "CENTER", 0, 0)
+            icon.spinGroup = group
+            icon.spinAnim = spin
+        end
+        icon.spinAnim:SetDegrees(-degrees)
+        icon.spinGroup:Stop()
+        icon.spinGroup:Play()
+        icon.spinDegrees = degrees
+    end)
+    if not ok then
+        icon.spinDegrees = nil
+    end
+end
+
 local function CreateHat()
     local outer = CreateFrame("Frame", nil, UIParent)
     outer:SetSize(24, 24)
@@ -1066,7 +1147,6 @@ local function CreateHat()
     inner:SetAllPoints(outer)
     inner:EnableMouse(false)
     local icon = inner:CreateTexture(nil, "ARTWORK")
-    icon:SetAllPoints(inner)
     local leader = inner:CreateTexture(nil, "OVERLAY")
     leader:SetAllPoints(inner)
     leader:SetTexture(LEADER_TEXTURE)
@@ -1203,10 +1283,16 @@ local function AnchorOnPlate(hat, plate, anchor, size)
     return true
 end
 
+local function ApplyHatBox(hat, plate)
+    local size = HatSize(plate)
+    hat.size = size
+    hat.outer:SetSize(size, size)
+    LayoutIcon(hat, size)
+end
+
 local function PlaceHat(hat, plate)
     local anchor = AnchorOf(plate)
-    local size = HatSize(plate)
-    hat.outer:SetSize(size, size)
+    ApplyHatBox(hat, plate)
     hat.anchor = anchor
     hat.plate = plate
     hat.follow = true
@@ -1220,7 +1306,7 @@ local function PlaceHat(hat, plate)
         end
         if not left then
             if not hat.anchored then
-                hat.anchored = AnchorOnPlate(hat, plate, anchor, size)
+                hat.anchored = AnchorOnPlate(hat, plate, anchor, hat.size)
             end
             return
         end
@@ -1235,8 +1321,8 @@ local function PlaceHat(hat, plate)
                 uiScale = value
             end
         end
-        local x = left * scale / uiScale + size * TILT_NUDGE
-        local y = top * scale / uiScale - size * BOTTOM_INSET
+        local x = left * scale / uiScale + hat.size * TILT_NUDGE
+        local y = top * scale / uiScale - hat.size * BOTTOM_INSET
         self:ClearAllPoints()
         pcall(self.SetPoint, self, "BOTTOM", UIParent, "BOTTOMLEFT", x, y)
     end)
@@ -1260,6 +1346,7 @@ local function ApplyLook(hat, unit)
     -- Gold is the leader mark. The old star sits on the pom and vanishes into
     -- a gold hat, so it stays off.
     hat.leader:Hide()
+    ApplyIconRotation(hat.icon)
 end
 
 local function ShowOnPlate(unit, plate)
@@ -1363,6 +1450,12 @@ local function RescanPlates()
             if not hat or hat.token ~= token or not HatIsShown(hat) then
                 ShowOnPlate(token, plate)
             else
+                local size = HatSize(plate)
+                if hat.size ~= size then
+                    hat.size = size
+                    hat.outer:SetSize(size, size)
+                    LayoutIcon(hat, size)
+                end
                 ApplyLook(hat, token)
             end
         elseif HatDenied(token) and hatsByPlate[plate] then
@@ -1373,7 +1466,6 @@ local function RescanPlates()
     for i = 1, 40 do
         consider("nameplate" .. i)
     end
-    consider("player")
     local stale = {}
     local moves = {}
     for plate, hat in pairs(hatsByPlate) do
@@ -1502,7 +1594,7 @@ local function OnUnitLevel(unit, explicit)
     if not db.effects then
         return
     end
-    if SafeIsUnit(unit, "player") and not db.showSelf then
+    if IsPlayerUnit(unit) then
         return
     end
     local now = GetTime()
@@ -1533,6 +1625,14 @@ local function InitDB()
             PartyHatsDB[key] = value
         end
     end
+    -- Retired in 1.3.2. Forever has no personal nameplate, so a saved self flag
+    -- is dropped instead of being read.
+    PartyHatsDB.showSelf = nil
+    PartyHatsDB.self = nil
+    if type(PartyHatsDB.rotation) ~= "number" then
+        PartyHatsDB.rotation = DEFAULTS.rotation
+    end
+    PartyHatsDB.rotation = math.floor(Clamp(PartyHatsDB.rotation, ROTATION_MIN, ROTATION_MAX) + 0.5)
     if type(PartyHatsDB.scale) ~= "number" then
         PartyHatsDB.scale = DEFAULTS.scale
     end
@@ -1558,14 +1658,14 @@ local function StatusText()
         end
     end
     return string.format(
-        "%s. Style: %s%s. Scale: %s. Leader gold: %s. Effects: %s. Self: %s. Test mode: %s.",
+        "%s. Style: %s%s. Hat size: %s. Rotation: %s. Leader gold: %s. Effects: %s. Test mode: %s.",
         db.enabled and "On" or "Off",
         style,
         detail,
         FormatNumber(db.scale),
+        FormatDegrees(db.rotation),
         db.showLeader and "on" or "off",
         db.effects and "on" or "off",
-        db.showSelf and "on" or "off",
         db.testMode and "on" or "off"
     )
 end
@@ -1718,6 +1818,7 @@ end
 
 local optionChecks = {}
 local optionSlider
+local optionRotate
 local optionStyleText
 local optionStyleDrop
 
@@ -1765,23 +1866,51 @@ local function MakeCheck(parent, name, label, x, y, getter, setter, tooltip)
     return box
 end
 
-local function MakeButton(parent, label, x, y, onClick)
+local function MakeButton(parent, label, x, y, onClick, width, tooltip)
     local button = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    button:SetSize(148, 22)
+    button:SetSize(width or 160, 24)
     button:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
     button:SetText(label)
     button:SetScript("OnClick", onClick)
+    if tooltip and GameTooltip then
+        button.tooltipTitle = label
+        button.tooltipText = tooltip
+        button:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(self.tooltipTitle or "", 1, 1, 1)
+            GameTooltip:AddLine(self.tooltipText, 1, 0.82, 0, true)
+            GameTooltip:Show()
+        end)
+        button:SetScript("OnLeave", function()
+            GameTooltip:Hide()
+        end)
+    end
     return button
 end
 
 local function TestModeMessage(on)
     if not on then
-        return "Test mode off."
+        return "Preview hat off."
     end
     if db.showLeader then
-        return "Test mode on. Your target wears the leader's gold hat."
+        return "Preview hat on your target. With leader gold on, that hat is gold."
     end
-    return "Test mode on. Your target gets a normal hat."
+    return "Preview hat on your target."
+end
+
+-- Nil when the current target can show a hat. Otherwise a line of chat help.
+local function TargetPreviewProblem()
+    if not Exists("target") then
+        return "Target a friendly player first."
+    end
+    local token = FindToken("target")
+    if not token then
+        return "No nameplate on your target. Turn friendly nameplates on with Shift+V and stand close enough to see them."
+    end
+    if not GetPlate(token) then
+        return "That nameplate can't be decorated. Instances block friendly nameplates."
+    end
+    return nil
 end
 
 local function BuildOptions()
@@ -1814,25 +1943,20 @@ local function BuildOptions()
             if not value then
                 ReleaseAll()
             end
-        end)
-        MakeCheck(panel, "PartyHatsCheckLeader", "Leader wears gold", 16, -98, function()
+        end, "Show a hat on each party and raid nameplate.")
+        MakeCheck(panel, "PartyHatsCheckLeader", "Leader wears gold", 16, -96, function()
             return db.showLeader
         end, function(value)
             db.showLeader = value
-        end, "The party leader, or the raid leader, wears the gold hat. Everyone else keeps a normal hat. Off, and the leader wears a normal hat too.")
-        MakeCheck(panel, "PartyHatsCheckEffects", "Level-up sparkle and join confetti", 16, -126, function()
+        end, "The party leader, or the raid leader, wears the gold hat. Turn this off and the leader wears a normal hat too.")
+        MakeCheck(panel, "PartyHatsCheckEffects", "Level-up sparkle and join confetti", 16, -122, function()
             return db.effects
         end, function(value)
             db.effects = value
-        end)
-        MakeCheck(panel, "PartyHatsCheckSelf", "Show a hat on your own nameplate", 16, -154, function()
-            return db.showSelf
-        end, function(value)
-            db.showSelf = value
-        end)
+        end, "Play a sparkle when someone levels up, and confetti when they join the group.")
 
         local styleLabel = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-        styleLabel:SetPoint("TOPLEFT", 16, -196)
+        styleLabel:SetPoint("TOPLEFT", 16, -156)
         styleLabel:SetText("Style")
 
         if UIDropDownMenu_Initialize and UIDropDownMenu_CreateInfo and UIDropDownMenu_AddButton then
@@ -1856,7 +1980,7 @@ local function BuildOptions()
             UIDropDownMenu_SetText(drop, StyleCaption())
             optionStyleDrop = drop
         else
-            local cycle = MakeButton(panel, StyleCaption(), 16, -214, function(self)
+            local cycle = MakeButton(panel, StyleCaption(), 16, -176, function(self)
                 local order = { "party", "christmas", "random" }
                 local nextKey = order[1]
                 for i = 1, #order do
@@ -1871,7 +1995,7 @@ local function BuildOptions()
         end
 
         local slider = CreateFrame("Slider", "PartyHatsScaleSlider", panel, "OptionsSliderTemplate")
-        slider:SetPoint("TOPLEFT", 24, -280)
+        slider:SetPoint("TOPLEFT", 24, -240)
         slider:SetWidth(220)
         slider:SetMinMaxValues(0.2, 5)
         slider:SetValueStep(0.05)
@@ -1888,7 +2012,7 @@ local function BuildOptions()
             high:SetText("5")
         end
         if caption then
-            caption:SetText("Scale " .. FormatNumber(db.scale))
+            caption:SetText("Hat size " .. FormatNumber(db.scale))
         end
         slider:SetScript("OnValueChanged", function(self, value)
             if self._lock then
@@ -1896,30 +2020,103 @@ local function BuildOptions()
             end
             db.scale = Clamp(value, 0.2, 5)
             if caption then
-                caption:SetText("Scale " .. FormatNumber(db.scale))
+                caption:SetText("Hat size " .. FormatNumber(db.scale))
             end
             RefreshAll()
         end)
+        if GameTooltip then
+            slider:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:SetText("Hat size", 1, 1, 1)
+                GameTooltip:AddLine("How big the hat is. 1 is about the height of the name. The default is 0.75.", 1, 0.82, 0, true)
+                GameTooltip:Show()
+            end)
+            slider:SetScript("OnLeave", function()
+                GameTooltip:Hide()
+            end)
+        end
         optionSlider = slider
 
-        MakeButton(panel, "Hat target", 16, -330, function()
+        local rotate = CreateFrame("Slider", "PartyHatsRotateSlider", panel, "OptionsSliderTemplate")
+        rotate:SetPoint("TOPLEFT", 24, -304)
+        rotate:SetWidth(220)
+        rotate:SetMinMaxValues(ROTATION_MIN, ROTATION_MAX)
+        rotate:SetValueStep(5)
+        if rotate.SetObeyStepOnDrag then
+            rotate:SetObeyStepOnDrag(true)
+        end
+        local rotateLow = _G["PartyHatsRotateSliderLow"]
+        local rotateHigh = _G["PartyHatsRotateSliderHigh"]
+        local rotateCaption = _G["PartyHatsRotateSliderText"]
+        if rotateLow then
+            rotateLow:SetText("-90")
+        end
+        if rotateHigh then
+            rotateHigh:SetText("90")
+        end
+        if rotateCaption then
+            rotateCaption:SetText("Rotation " .. FormatDegrees(db.rotation))
+        end
+        rotate:SetScript("OnValueChanged", function(self, value)
+            if self._lock then
+                return
+            end
+            local snapped = Clamp(Snap(value, 5), ROTATION_MIN, ROTATION_MAX)
+            if math.abs(snapped - value) > 0.01 then
+                self._lock = true
+                self:SetValue(snapped)
+                self._lock = nil
+            end
+            db.rotation = snapped
+            if rotateCaption then
+                rotateCaption:SetText("Rotation " .. FormatDegrees(snapped))
+            end
+            RefreshAll()
+        end)
+        if GameTooltip then
+            rotate:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:SetText("Rotation", 1, 1, 1)
+                GameTooltip:AddLine(
+                    "Extra turn on top of the tilt painted into the hats. Positive is clockwise. 0 is the normal look.",
+                    1, 0.82, 0, true
+                )
+                GameTooltip:Show()
+            end)
+            rotate:SetScript("OnLeave", function()
+                GameTooltip:Hide()
+            end)
+        end
+        optionRotate = rotate
+
+        local preview = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+        preview:SetPoint("TOPLEFT", 16, -352)
+        preview:SetText("Preview")
+
+        local previewNote = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        previewNote:SetPoint("TOPLEFT", preview, "BOTTOMLEFT", 0, -4)
+        previewNote:SetWidth(460)
+        previewNote:SetJustifyH("LEFT")
+        previewNote:SetText("Try the effects without needing a group. Target a friendly player first.")
+
+        local previewButton = 210
+        MakeButton(panel, "Test hat on target", 16, -394, function()
+            local problem = TargetPreviewProblem()
+            if problem then
+                Print(problem)
+                return
+            end
             db.testMode = not db.testMode
             Print(TestModeMessage(db.testMode))
             RefreshAll()
-        end)
-        MakeButton(panel, "Test level-up", 176, -330, function()
+        end, previewButton, "Puts a hat on your current target so you can check size, style, and rotation. "
+            .. "Target a friendly player with nameplates on. Click again to take it off.")
+        MakeButton(panel, "Test level-up sparkle", 16, -424, function()
             TestEffect("levelup")
-        end)
-        MakeButton(panel, "Test join", 336, -330, function()
+        end, previewButton, "Plays the level-up sparkle on your target. A hat is added for a moment if they do not already have one.")
+        MakeButton(panel, "Test join confetti", 234, -424, function()
             TestEffect("join")
-        end)
-        MakeButton(panel, "Texture test", 16, -358, function()
-            if textureTest and textureTest:IsShown() then
-                HideTextureTest()
-            else
-                ShowTextureTest()
-            end
-        end)
+        end, previewButton, "Plays the join confetti on your target. A hat is added for a moment if they do not already have one.")
 
         panel.OnRefresh = function()
             RefreshOptions()
@@ -1990,7 +2187,16 @@ RefreshOptions = function()
         optionSlider._lock = nil
         local caption = _G["PartyHatsScaleSliderText"]
         if caption then
-            caption:SetText("Scale " .. FormatNumber(db.scale))
+            caption:SetText("Hat size " .. FormatNumber(db.scale))
+        end
+    end
+    if optionRotate then
+        optionRotate._lock = true
+        optionRotate:SetValue(db.rotation or 0)
+        optionRotate._lock = nil
+        local rotateCaption = _G["PartyHatsRotateSliderText"]
+        if rotateCaption then
+            rotateCaption:SetText("Rotation " .. FormatDegrees(db.rotation))
         end
     end
     if optionStyleDrop and UIDropDownMenu_SetText then
@@ -2004,13 +2210,14 @@ local function PrintHelp()
     Print("Hats on party nameplates. Friendly nameplates must be on (Shift+V).")
     Print("/partyhats or /ph. Every command below works with either.")
     Print("/partyhats on|off  -  toggle hats.  /partyhats status")
-    Print("/partyhats scale <n>  -  size from 0.2 to 5. 1 matches the name text; default is 0.75.")
+    Print("/partyhats scale <n>  -  hat size from 0.2 to 5. 1 matches the name text; default is 0.75.")
+    Print("/partyhats rotate <degrees>  -  clockwise turn from -90 to 90. 0 is the normal look. rotate reset")
     Print("/partyhats style party|christmas|random  -  random rolls once per party.")
     Print("/partyhats leader on|off  -  gold hat for the party or raid leader (default on).")
     Print("/partyhats effects on|off  -  level-up sparkle and join confetti.")
-    Print("/partyhats self on|off  -  your own nameplate (default on).")
-    Print("/partyhats config  -  options panel.  /partyhats debug  -  plate list and a texture test.")
+    Print("/partyhats config  -  options panel.")
     Print("/partyhats test  -  hat your target. With leader gold on, that hat is gold.  test levelup  |  test join")
+    Print("Debug: /partyhats debug lists nameplates and shows a texture test. debug hide clears it.")
 end
 
 local function SetToggle(option, command, label, arg)
@@ -2031,24 +2238,13 @@ local function SetToggle(option, command, label, arg)
 end
 
 TestEffect = function(kind)
-    if not Exists("target") then
-        Print("Target a unit with a visible nameplate first.")
-        return
-    end
-    if SafeIsUnit("target", "player") and not db.showSelf then
-        Print("Self hats are off. /partyhats self on to hat yourself.")
+    local problem = TargetPreviewProblem()
+    if problem then
+        Print(problem)
         return
     end
     local token = FindToken("target")
-    if not token then
-        Print("No nameplate on your target. Turn nameplates on with Shift+V.")
-        return
-    end
-    local plate = GetPlate(token)
-    if not plate then
-        Print("That nameplate can't be decorated. Instances block friendly plates.")
-        return
-    end
+    local plate = token and GetPlate(token)
     local temporary = not ShouldHat(token)
     if temporary then
         forceHat[token] = true
@@ -2109,11 +2305,31 @@ local function HandleSlash(msg)
     elseif cmd == "scale" or cmd == "size" then
         local number = tonumber(rest)
         if not number then
-            Print("Scale is " .. FormatNumber(db.scale) .. ". Default 0.75. Try /partyhats scale 1")
+            Print("Hat size is " .. FormatNumber(db.scale) .. ". Default 0.75. Try /partyhats scale 1")
             return
         end
         db.scale = Clamp(number, 0.2, 5)
-        Print("Scale set to " .. FormatNumber(db.scale) .. ".")
+        Print("Hat size set to " .. FormatNumber(db.scale) .. ".")
+        RefreshAll()
+    elseif cmd == "rotate" then
+        if rest == "" then
+            Print("Rotation is " .. FormatDegrees(db.rotation) .. ". Positive is clockwise, from -90 to 90.")
+            Print("Usage: /partyhats rotate <degrees>   or   /partyhats rotate reset")
+            return
+        end
+        if rest == "reset" or rest == "default" then
+            db.rotation = 0
+            Print("Rotation reset to 0°.")
+            RefreshAll()
+            return
+        end
+        local degrees = tonumber(rest)
+        if not degrees then
+            Print("Usage: /partyhats rotate <degrees>   or   /partyhats rotate reset")
+            return
+        end
+        db.rotation = math.floor(Clamp(degrees, ROTATION_MIN, ROTATION_MAX) + 0.5)
+        Print("Rotation set to " .. FormatDegrees(db.rotation) .. ". Positive is clockwise.")
         RefreshAll()
     elseif cmd == "style" then
         if rest == "" then
@@ -2139,8 +2355,6 @@ local function HandleSlash(msg)
         SetToggle("showLeader", "leader", "Leader gold", rest)
     elseif cmd == "effects" or cmd == "effect" then
         SetToggle("effects", "effects", "Effects", rest)
-    elseif cmd == "self" then
-        SetToggle("showSelf", "self", "Self hat", rest)
     elseif cmd == "test" then
         if rest == "" or rest == "toggle" then
             db.testMode = not db.testMode
@@ -2152,7 +2366,7 @@ local function HandleSlash(msg)
             RefreshAll()
         elseif rest == "off" then
             db.testMode = false
-            Print("Test mode off.")
+            Print(TestModeMessage(false))
             RefreshAll()
         elseif rest == "levelup" or rest == "level" then
             TestEffect("levelup")
@@ -2204,7 +2418,6 @@ eventFrame:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
 eventFrame:RegisterEvent("PARTY_LEADER_CHANGED")
 eventFrame:RegisterEvent("PLAYER_TARGET_CHANGED")
 eventFrame:RegisterEvent("UNIT_LEVEL")
-eventFrame:RegisterEvent("PLAYER_LEVEL_UP")
 eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
 eventFrame:SetScript("OnEvent", function(_, event, arg1)
     if event == "ADDON_LOADED" then
@@ -2264,8 +2477,6 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
         RefreshAll()
     elseif event == "UNIT_LEVEL" then
         OnUnitLevel(arg1, false)
-    elseif event == "PLAYER_LEVEL_UP" then
-        OnUnitLevel("player", true)
     end
 end)
 

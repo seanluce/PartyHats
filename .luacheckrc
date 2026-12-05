@@ -20,6 +20,8 @@ read_globals = {
     "GameFontHighlightSmall",
     "GameFontNormal",
     "GameFontNormalLarge",
+    "GameTooltip",
+    "GetRaidRosterInfo",
     "InterfaceOptionsFrame_OpenToCategory",
     "InterfaceOptions_AddCategory",
     "Settings",
