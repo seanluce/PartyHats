@@ -639,7 +639,7 @@ def verify_tilt() -> None:
 def main() -> None:
     os.makedirs(MEDIA, exist_ok=True)
     verify_tilt()
-    # Christmas hats are cropped from the mockup by tools/extract_xmas_hats.py.
+    # Christmas hats are keyed from tools/xmas_hats_sheet.jpg by tools/key_xmas_hats.py.
     hats = {spec["file"]: draw_spec(spec) for spec in SPECS if not spec["file"].startswith("xmas_")}
     overlay = draw_leader()
     tilted = {name: tilt(im) for name, im in hats.items()}
