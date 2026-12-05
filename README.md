@@ -56,7 +56,7 @@ A visible nameplate is a party hat when `UnitInParty` or `UnitInRaid` says so. O
 
 Random mode rolls when you go from not-in-a-group to in-a-group (`GROUP_ROSTER_UPDATE`). Logging in or reloading while already grouped keeps the saved roll, or rolls once if there isn't one. Leaving the group clears it. The roll is one of the styles in the registry below, not a mix of individual hats.
 
-The leader mark is a separate overlay (gold pom, star, faint glow) drawn on top of whatever hat the current style uses. It updates on `PARTY_LEADER_CHANGED`.
+With leader gold on (the default), the party leader — the raid leader, in a raid — wears that style's gold hat. Other players never roll gold. Turning it off gives the leader a normal hat from the rotation. `PARTY_LEADER_CHANGED` and `GROUP_ROSTER_UPDATE` swap the hats immediately. Solo play keeps the normal rotation. `/partyhats test` shows the gold hat on your target.
 
 ## Effects
 
@@ -79,15 +79,16 @@ frost = {
 },
 ```
 
-Drop `frost_ice.tga` and `frost_silver.tga` in `PartyHats/media/`. Draw them upright, then tilt the whole hat about 30 degrees counterclockwise, and keep the pom on the same spot as the existing hats. The leader overlay is shared: it sits on that pom, so a new style gets the star without extra art. Power-of-two size, 32-bit TGA with straight alpha (128×128 matches the included hats).
+Drop `frost_ice.tga` and `frost_silver.tga` in `PartyHats/media/`. Optional `leader` is the texture the group leader wears when leader gold is on; leave it out and the leader uses the normal rotation. Power-of-two size, 32-bit TGA with straight alpha (128×128 matches the included hats).
 
-Regenerate the stock art with:
+The painted party and Christmas hats are keyed from the sheets in `tools/`:
 
 ```bash
-python3 tools/generate_hats.py
+python3 tools/key_party_hats.py
+python3 tools/key_xmas_hats.py
 ```
 
-That needs [Pillow](https://python-pillow.org/). The game itself does not.
+`python3 tools/generate_hats.py` only refreshes the sparkle and confetti. All of that needs [Pillow](https://python-pillow.org/). The game itself does not.
 
 ## What the addon will not touch
 

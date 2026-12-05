@@ -28,15 +28,17 @@ local STYLES = {
             MEDIA .. "party_purple_orange.tga",
             MEDIA .. "party_green_yellow.tga",
         },
+        leader = MEDIA .. "party_gold.tga",
     },
     christmas = {
         label = "Christmas",
+        -- Gold is the leader hat only. Everyone else cycles red, green, elf.
         hats = {
             MEDIA .. "xmas_red_white.tga",
             MEDIA .. "xmas_green_white.tga",
             MEDIA .. "xmas_elf.tga",
-            MEDIA .. "xmas_gold_white.tga",
         },
+        leader = MEDIA .. "xmas_gold_white.tga",
     },
 }
 
@@ -394,19 +396,47 @@ local function GroupIndex(unit)
     return 1
 end
 
-local function IsLeader(unit)
+local function IsGroupLeader(unit)
+    -- UnitIsGroupLeader covers the party leader and the raid leader. Older
+    -- clients only have UnitIsPartyLeader. Raid rank 2 is the leader if the
+    -- unit call does not answer.
+    local fn = UnitIsGroupLeader or UnitIsPartyLeader
+    if fn and unit then
+        local ok, result = pcall(fn, unit)
+        if ok and not Secret(result) and result then
+            return true
+        end
+    end
+    if InRaid() and GetRaidRosterInfo and UnitInRaid and unit then
+        local okIndex, index = pcall(UnitInRaid, unit)
+        if okIndex and type(index) == "number" and not Secret(index) and index > 0 then
+            local okInfo, _, rank = pcall(GetRaidRosterInfo, index)
+            if okInfo and type(rank) == "number" and not Secret(rank) and rank >= 2 then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local function WantsLeaderHat(unit)
     if not db.showLeader then
         return false
     end
-    local fn = UnitIsGroupLeader or UnitIsPartyLeader
-    if not fn then
+    local style = STYLES[ResolvedStyle()]
+    if not style or not style.leader then
         return false
     end
-    local ok, result = pcall(fn, unit)
-    if not ok or Secret(result) then
+    -- /ph test puts the gold hat on your target so the leader look is visible
+    -- without waiting for a promotion.
+    if db.testMode and SafeIsUnit(unit, "target") then
+        return true
+    end
+    -- Solo has no leader. Your own hat keeps the normal rotation.
+    if not PlayerInGroup() then
         return false
     end
-    return result and true or false
+    return IsGroupLeader(unit)
 end
 
 local function ShouldHat(unit)
@@ -1151,13 +1181,17 @@ end
 
 local function ApplyLook(hat, unit)
     local style = STYLES[ResolvedStyle()]
-    local index = VariantIndex(unit)
-    hat.icon:SetTexture(style.hats[index] or style.hats[1])
-    if IsLeader(unit) then
-        hat.leader:Show()
+    local texture
+    if WantsLeaderHat(unit) then
+        texture = style.leader
     else
-        hat.leader:Hide()
+        local index = VariantIndex(unit)
+        texture = style.hats[index] or style.hats[1]
     end
+    hat.icon:SetTexture(texture)
+    -- Gold is the leader mark. The old star sits on the pom and vanishes into
+    -- a gold hat, so it stays off.
+    hat.leader:Hide()
 end
 
 local function ShowOnPlate(unit, plate)
@@ -1410,7 +1444,7 @@ local function StatusText()
         end
     end
     return string.format(
-        "%s. Style: %s%s. Scale: %s. Leader mark: %s. Effects: %s. Self: %s. Test mode: %s.",
+        "%s. Style: %s%s. Scale: %s. Leader gold: %s. Effects: %s. Self: %s. Test mode: %s.",
         db.enabled and "On" or "Off",
         style,
         detail,
@@ -1580,7 +1614,7 @@ local function ChooseStyle(key)
     ApplyStyle(key, false)
 end
 
-local function MakeCheck(parent, name, label, x, y, getter, setter)
+local function MakeCheck(parent, name, label, x, y, getter, setter, tooltip)
     local box = CreateFrame("CheckButton", name, parent, "UICheckButtonTemplate")
     box:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
     local text = box.Text or _G[name .. "Text"]
@@ -1597,6 +1631,19 @@ local function MakeCheck(parent, name, label, x, y, getter, setter)
         setter(self:GetChecked() and true or false)
         RefreshAll()
     end)
+    if tooltip and GameTooltip then
+        box.tooltipTitle = label
+        box.tooltipText = tooltip
+        box:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(self.tooltipTitle or "", 1, 1, 1)
+            GameTooltip:AddLine(self.tooltipText, 1, 0.82, 0, true)
+            GameTooltip:Show()
+        end)
+        box:SetScript("OnLeave", function()
+            GameTooltip:Hide()
+        end)
+    end
     optionChecks[#optionChecks + 1] = {
         box = box,
         getter = getter,
@@ -1611,6 +1658,16 @@ local function MakeButton(parent, label, x, y, onClick)
     button:SetText(label)
     button:SetScript("OnClick", onClick)
     return button
+end
+
+local function TestModeMessage(on)
+    if not on then
+        return "Test mode off."
+    end
+    if db.showLeader then
+        return "Test mode on. Your target wears the leader's gold hat."
+    end
+    return "Test mode on. Your target gets a normal hat."
 end
 
 local function BuildOptions()
@@ -1644,11 +1701,11 @@ local function BuildOptions()
                 ReleaseAll()
             end
         end)
-        MakeCheck(panel, "PartyHatsCheckLeader", "Leader mark (gold star)", 16, -98, function()
+        MakeCheck(panel, "PartyHatsCheckLeader", "Leader wears gold", 16, -98, function()
             return db.showLeader
         end, function(value)
             db.showLeader = value
-        end)
+        end, "The party leader, or the raid leader, wears the gold hat. Everyone else keeps a normal hat. Off, and the leader wears a normal hat too.")
         MakeCheck(panel, "PartyHatsCheckEffects", "Level-up sparkle and join confetti", 16, -126, function()
             return db.effects
         end, function(value)
@@ -1733,7 +1790,7 @@ local function BuildOptions()
 
         MakeButton(panel, "Hat target", 16, -330, function()
             db.testMode = not db.testMode
-            Print("Test mode " .. (db.testMode and "on." or "off."))
+            Print(TestModeMessage(db.testMode))
             RefreshAll()
         end)
         MakeButton(panel, "Test level-up", 176, -330, function()
@@ -1835,11 +1892,11 @@ local function PrintHelp()
     Print("/partyhats on|off  -  toggle hats.  /partyhats status")
     Print("/partyhats scale <n>  -  size from 0.2 to 5. 1 matches the name text; default is 0.75.")
     Print("/partyhats style party|christmas|random  -  random rolls once per party.")
-    Print("/partyhats leader on|off  -  gold star on the group leader (default on).")
+    Print("/partyhats leader on|off  -  gold hat for the party or raid leader (default on).")
     Print("/partyhats effects on|off  -  level-up sparkle and join confetti.")
     Print("/partyhats self on|off  -  your own nameplate (default on).")
     Print("/partyhats config  -  options panel.  /partyhats debug  -  plate list and a texture test.")
-    Print("/partyhats test  -  also hat your target.  test levelup  |  test join")
+    Print("/partyhats test  -  hat your target. With leader gold on, that hat is gold.  test levelup  |  test join")
 end
 
 local function SetToggle(option, command, label, arg)
@@ -1965,7 +2022,7 @@ local function HandleSlash(msg)
             DebugPlates()
         end
     elseif cmd == "leader" then
-        SetToggle("showLeader", "leader", "Leader mark", rest)
+        SetToggle("showLeader", "leader", "Leader gold", rest)
     elseif cmd == "effects" or cmd == "effect" then
         SetToggle("effects", "effects", "Effects", rest)
     elseif cmd == "self" then
@@ -1973,11 +2030,11 @@ local function HandleSlash(msg)
     elseif cmd == "test" then
         if rest == "" or rest == "toggle" then
             db.testMode = not db.testMode
-            Print("Test mode " .. (db.testMode and "on. Your target gets a hat." or "off."))
+            Print(TestModeMessage(db.testMode))
             RefreshAll()
         elseif rest == "on" then
             db.testMode = true
-            Print("Test mode on. Your target gets a hat.")
+            Print(TestModeMessage(true))
             RefreshAll()
         elseif rest == "off" then
             db.testMode = false

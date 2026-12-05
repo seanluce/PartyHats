@@ -639,30 +639,11 @@ def verify_tilt() -> None:
 def main() -> None:
     os.makedirs(MEDIA, exist_ok=True)
     verify_tilt()
-    # Christmas hats are keyed from tools/xmas_hats_sheet.jpg by tools/key_xmas_hats.py.
-    hats = {spec["file"]: draw_spec(spec) for spec in SPECS if not spec["file"].startswith("xmas_")}
-    overlay = draw_leader()
-    tilted = {name: tilt(im) for name, im in hats.items()}
-    small, small_overlay, fraction = place_all(tilted, tilt(overlay))
-
-    for name, img in small.items():
-        if img.size != (OUT, OUT):
-            raise SystemExit(f"{name} is {img.size}, expected {OUT}x{OUT}")
-        bb = img.getbbox()
-        fill = (bb[3] - bb[1]) / OUT
-        print(f"{name}: opaque height {fill:.3f} of the frame, bottom gap {OUT - bb[3]}px")
-        save_tga(img, os.path.join(MEDIA, name + ".tga"))
-
-    save_tga(small_overlay, os.path.join(MEDIA, "leader_overlay.tga"))
+    # Party and Christmas hats are painted renders. key_party_hats.py and
+    # key_xmas_hats.py write those TGAs. This script only refreshes the effects.
     save_tga(draw_sparkle(), os.path.join(MEDIA, "sparkle.tga"))
     save_tga(draw_confetti(), os.path.join(MEDIA, "confetti.tga"))
-    print(f"visible-height fraction (use in PartyHats.lua): {fraction:.3f}")
-
-    preview = contact_sheet(small, small_overlay, fraction)
-    preview_path = "/tmp/partyhats_preview.png"
-    preview.convert("RGB").save(preview_path, "PNG")
-    print(f"wrote textures to {MEDIA}")
-    print(f"wrote {preview_path}")
+    print("sparkle and confetti refreshed. Painted hats were left in place.")
 
 
 if __name__ == "__main__":
