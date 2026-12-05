@@ -33,9 +33,9 @@ from key_xmas_hats import (
 )
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MEDIA = os.path.join(ROOT, "PartyHats", "media")
-SHEET = os.path.join(ROOT, "tools", "party_hats_sheet_v2.jpg")
-GOLD = os.path.join(ROOT, "tools", "party_hat_gold.jpg")
+MEDIA = os.path.join(ROOT, "media")
+SHEET = os.path.join(ROOT, "art", "party_hats_sheet_v2.jpg")
+GOLD = os.path.join(ROOT, "art", "party_hat_gold.jpg")
 
 # Distance ramp around the sampled background cluster.
 KEY_LO = 10.0

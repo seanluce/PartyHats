@@ -23,8 +23,8 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MEDIA = os.path.join(ROOT, "PartyHats", "media")
-SHEET = os.path.join(ROOT, "tools", "xmas_hats_sheet.jpg")
+MEDIA = os.path.join(ROOT, "media")
+SHEET = os.path.join(ROOT, "art", "xmas_hats_sheet.jpg")
 OUT = 128
 
 # Background cluster in the JPEG sits about 13-20 away from pure magenta.

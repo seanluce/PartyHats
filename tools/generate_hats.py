@@ -25,7 +25,7 @@ from typing import Iterable, Sequence
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MEDIA = os.path.join(ROOT, "PartyHats", "media")
+MEDIA = os.path.join(ROOT, "media")
 
 # Author large, downsample so the 128px game texture stays smooth.
 CANVAS = 1200
