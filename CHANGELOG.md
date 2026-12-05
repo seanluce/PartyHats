@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.3
+
+- Hats now rotate around the right side of the brim.
+- Added horizontal and vertical position sliders.
+
 ## 1.3.2
 
 - Removed the self hat option; WoW Forever has no personal nameplate.

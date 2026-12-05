@@ -22,14 +22,38 @@ local TILT_NUDGE = 0.12
 local ROTATION_MIN = -90
 local ROTATION_MAX = 90
 
--- Hat TGAs are 256 square. The painted 128 art is placed so the brim center
--- (BRIM_X, BRIM_Y in that original square, origin at the top-left) sits on
--- the canvas center. Rotation turns around that point, and the transparent
--- margin keeps a ±90° turn inside the texture instead of cropping it.
+-- Screen pixels added to the nameplate anchor. Positive X is right, positive
+-- Y is up. They do not grow when the hat size changes.
+local OFFSET_X_MIN, OFFSET_X_MAX = -100, 100
+local OFFSET_Y_MIN, OFFSET_Y_MAX = -50, 100
+
+-- Hat TGAs are 512 square. The painted 128 art sits inside so the brim pivot
+-- is the canvas center. A ±90° turn stays in the transparent margin.
 local TEX_SRC = 128
-local TEX_PAD = 256
-local BRIM_X = 66
-local BRIM_Y = 96
+local TEX_PAD = 512
+
+-- Share of the brim width measured from the left end. 2/3 is one-third of
+-- the brim in from the right, between the center and the right tip.
+local PIVOT_X_FRACTION = 2 / 3
+
+-- Brim of the original 128 art. Origin is the top-left, y grows downward.
+-- x0 and x1 are the left and right ends. y is the bottom edge at the pivot.
+-- Rounded pixels: party (80, 114), christmas (93, 111).
+local BRIM = {
+    party = { x0 = 29, x1 = 106, y = 114 },
+    christmas = { x0 = 36, x1 = 122, y = 111 },
+}
+
+local function PivotPixel(kind)
+    local brim = BRIM[kind] or BRIM.party
+    local x = math.floor(brim.x0 + (brim.x1 - brim.x0) * PIVOT_X_FRACTION + 0.5)
+    return x, brim.y
+end
+
+local function ArtPaste(kind)
+    local x, y = PivotPixel(kind)
+    return (TEX_PAD * 0.5) - x, (TEX_PAD * 0.5) - y
+end
 
 -- Styles are a registry. Add a key, point it at textures in media/, and
 -- /partyhats style random will pick it up. "random" is a mode, not an entry.
@@ -99,6 +123,8 @@ local DEFAULTS = {
     showLeader = true,
     effects = true,
     rotation = 0,
+    offsetX = 0,
+    offsetY = 0,
 }
 
 local db
@@ -1071,14 +1097,12 @@ local function PlayJoin(hat)
 end
 
 -- Draw the padded texture so the original 128 art still covers the hat
--- frame, with the brim at the texture center. The extra texels are the room
--- SetRotation needs when the tip swings.
-local function LayoutIcon(hat, size)
+-- frame. The brim pivot is the center of that texture.
+local function LayoutIcon(hat, size, kind)
     if not size or size < 1 then
         size = hat.size or 24
     end
-    local pasteX = (TEX_PAD * 0.5) - BRIM_X
-    local pasteY = (TEX_PAD * 0.5) - BRIM_Y
+    local pasteX, pasteY = ArtPaste(kind or hat.kind or "party")
     local widget = size * (TEX_PAD / TEX_SRC)
     hat.icon:ClearAllPoints()
     hat.icon:SetSize(widget, widget)
@@ -1093,23 +1117,33 @@ local function HatDegrees()
     return degrees
 end
 
--- Positive saved degrees are clockwise. Both client APIs treat positive as
--- counter-clockwise, so the angle is negated. The pivot is the texture center,
--- which the padded art places on the brim.
+-- WoW Forever's Texture:SetRotation ignores the origin and spins around the
+-- bottom-left of the texture, which is why 1.3.2 looked hinged on the left.
+-- The tex coords are turned here instead. The pivot is the center of the
+-- padded texture, and that center is the brim point from PIVOT_X_FRACTION.
+-- Positive degrees are clockwise. Sampling counter-clockwise in y-down space
+-- makes the image appear clockwise, and 0° is an identity mapping.
 local function ApplyIconRotation(icon)
     if not icon then
         return
     end
     local degrees = HatDegrees()
-    local radians = -math.rad(degrees)
-    if icon.SetRotation then
-        if pcall(icon.SetRotation, icon, radians, 0.5, 0.5) or pcall(icon.SetRotation, icon, radians) then
-            if icon.spinGroup then
-                pcall(icon.spinGroup.Stop, icon.spinGroup)
-            end
-            icon.spinDegrees = nil
-            return
-        end
+    if icon.spinGroup then
+        pcall(icon.spinGroup.Stop, icon.spinGroup)
+    end
+    local theta = math.rad(degrees)
+    local cosA, sinA = math.cos(theta), math.sin(theta)
+    local function sample(x, y)
+        local dx, dy = x - 0.5, y - 0.5
+        return 0.5 + dx * cosA + dy * sinA, 0.5 - dx * sinA + dy * cosA
+    end
+    local ulx, uly = sample(0, 0)
+    local llx, lly = sample(0, 1)
+    local urx, ury = sample(1, 0)
+    local lrx, lry = sample(1, 1)
+    if pcall(icon.SetTexCoord, icon, ulx, uly, llx, lly, urx, ury, lrx, lry) then
+        icon.spinDegrees = nil
+        return
     end
     if icon.spinGroup and icon.spinDegrees == degrees then
         return
@@ -1120,7 +1154,6 @@ local function ApplyIconRotation(icon)
             local spin = group:CreateAnimation("Rotation")
             spin:SetDuration(0.01)
             spin:SetSmoothing("NONE")
-            -- Hold the final angle. A finished animation would snap back to 0.
             spin:SetEndDelay(86400)
             pcall(spin.SetOrigin, spin, "CENTER", 0, 0)
             icon.spinGroup = group
@@ -1134,6 +1167,21 @@ local function ApplyIconRotation(icon)
     if not ok then
         icon.spinDegrees = nil
     end
+end
+
+local function HatOffset()
+    if not db then
+        return 0, 0
+    end
+    local x = db.offsetX
+    local y = db.offsetY
+    if type(x) ~= "number" then
+        x = 0
+    end
+    if type(y) ~= "number" then
+        y = 0
+    end
+    return x, y
 end
 
 local function CreateHat()
@@ -1275,8 +1323,9 @@ local function AnchorOnPlate(hat, plate, anchor, size)
     end
     MatchStrata(hat, plate)
     hat.outer:ClearAllPoints()
-    local x = size * TILT_NUDGE
-    local y = -size * BOTTOM_INSET
+    local ox, oy = HatOffset()
+    local x = size * TILT_NUDGE + ox
+    local y = -size * BOTTOM_INSET + oy
     if not pcall(hat.outer.SetPoint, hat.outer, "BOTTOM", anchor, "TOPLEFT", x, y) then
         pcall(hat.outer.SetPoint, hat.outer, "TOPLEFT", parent, "TOPLEFT", 0, size * 0.2)
     end
@@ -1287,7 +1336,7 @@ local function ApplyHatBox(hat, plate)
     local size = HatSize(plate)
     hat.size = size
     hat.outer:SetSize(size, size)
-    LayoutIcon(hat, size)
+    LayoutIcon(hat, size, hat.kind)
 end
 
 local function PlaceHat(hat, plate)
@@ -1305,8 +1354,10 @@ local function PlaceHat(hat, plate)
             left, top, scale = ScreenEdge(hat.plate)
         end
         if not left then
-            if not hat.anchored then
+            local ox, oy = HatOffset()
+            if not hat.anchored or hat.anchorOX ~= ox or hat.anchorOY ~= oy then
                 hat.anchored = AnchorOnPlate(hat, plate, anchor, hat.size)
+                hat.anchorOX, hat.anchorOY = ox, oy
             end
             return
         end
@@ -1321,8 +1372,9 @@ local function PlaceHat(hat, plate)
                 uiScale = value
             end
         end
-        local x = left * scale / uiScale + hat.size * TILT_NUDGE
-        local y = top * scale / uiScale - hat.size * BOTTOM_INSET
+        local ox, oy = HatOffset()
+        local x = left * scale / uiScale + hat.size * TILT_NUDGE + ox
+        local y = top * scale / uiScale - hat.size * BOTTOM_INSET + oy
         self:ClearAllPoints()
         pcall(self.SetPoint, self, "BOTTOM", UIParent, "BOTTOMLEFT", x, y)
     end)
@@ -1342,6 +1394,12 @@ local function ApplyLook(hat, unit)
         local index = VariantIndex(unit)
         texture = style.hats[index] or style.hats[1]
     end
+    local kind = ResolvedStyle()
+    if kind ~= "christmas" then
+        kind = "party"
+    end
+    hat.kind = kind
+    LayoutIcon(hat, hat.size, kind)
     hat.icon:SetTexture(texture)
     -- Gold is the leader mark. The old star sits on the pom and vanishes into
     -- a gold hat, so it stays off.
@@ -1454,7 +1512,7 @@ local function RescanPlates()
                 if hat.size ~= size then
                     hat.size = size
                     hat.outer:SetSize(size, size)
-                    LayoutIcon(hat, size)
+                    LayoutIcon(hat, size, hat.kind)
                 end
                 ApplyLook(hat, token)
             end
@@ -1633,6 +1691,14 @@ local function InitDB()
         PartyHatsDB.rotation = DEFAULTS.rotation
     end
     PartyHatsDB.rotation = math.floor(Clamp(PartyHatsDB.rotation, ROTATION_MIN, ROTATION_MAX) + 0.5)
+    if type(PartyHatsDB.offsetX) ~= "number" then
+        PartyHatsDB.offsetX = DEFAULTS.offsetX
+    end
+    if type(PartyHatsDB.offsetY) ~= "number" then
+        PartyHatsDB.offsetY = DEFAULTS.offsetY
+    end
+    PartyHatsDB.offsetX = math.floor(Clamp(PartyHatsDB.offsetX, OFFSET_X_MIN, OFFSET_X_MAX) + 0.5)
+    PartyHatsDB.offsetY = math.floor(Clamp(PartyHatsDB.offsetY, OFFSET_Y_MIN, OFFSET_Y_MAX) + 0.5)
     if type(PartyHatsDB.scale) ~= "number" then
         PartyHatsDB.scale = DEFAULTS.scale
     end
@@ -1658,12 +1724,14 @@ local function StatusText()
         end
     end
     return string.format(
-        "%s. Style: %s%s. Hat size: %s. Rotation: %s. Leader gold: %s. Effects: %s. Test mode: %s.",
+        "%s. Style: %s%s. Hat size: %s. Rotation: %s. Position: %d, %d. Leader gold: %s. Effects: %s. Test mode: %s.",
         db.enabled and "On" or "Off",
         style,
         detail,
         FormatNumber(db.scale),
         FormatDegrees(db.rotation),
+        db.offsetX,
+        db.offsetY,
         db.showLeader and "on" or "off",
         db.effects and "on" or "off",
         db.testMode and "on" or "off"
@@ -1819,6 +1887,8 @@ end
 local optionChecks = {}
 local optionSlider
 local optionRotate
+local optionOffsetX
+local optionOffsetY
 local optionStyleText
 local optionStyleDrop
 
@@ -1995,8 +2065,8 @@ local function BuildOptions()
         end
 
         local slider = CreateFrame("Slider", "PartyHatsScaleSlider", panel, "OptionsSliderTemplate")
-        slider:SetPoint("TOPLEFT", 24, -240)
-        slider:SetWidth(220)
+        slider:SetPoint("TOPLEFT", 16, -240)
+        slider:SetWidth(200)
         slider:SetMinMaxValues(0.2, 5)
         slider:SetValueStep(0.05)
         if slider.SetObeyStepOnDrag then
@@ -2038,8 +2108,8 @@ local function BuildOptions()
         optionSlider = slider
 
         local rotate = CreateFrame("Slider", "PartyHatsRotateSlider", panel, "OptionsSliderTemplate")
-        rotate:SetPoint("TOPLEFT", 24, -304)
-        rotate:SetWidth(220)
+        rotate:SetPoint("TOPLEFT", 16, -304)
+        rotate:SetWidth(200)
         rotate:SetMinMaxValues(ROTATION_MIN, ROTATION_MAX)
         rotate:SetValueStep(5)
         if rotate.SetObeyStepOnDrag then
@@ -2078,7 +2148,7 @@ local function BuildOptions()
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
                 GameTooltip:SetText("Rotation", 1, 1, 1)
                 GameTooltip:AddLine(
-                    "Extra turn on top of the tilt painted into the hats. Positive is clockwise. 0 is the normal look.",
+                    "Turns the hat clockwise around the right side of the brim. 0 is the normal look.",
                     1, 0.82, 0, true
                 )
                 GameTooltip:Show()
@@ -2089,8 +2159,92 @@ local function BuildOptions()
         end
         optionRotate = rotate
 
+        local function MakeOffsetSlider(name, x, y, lowValue, highValue, label, tooltip, read, write)
+            local widget = CreateFrame("Slider", name, panel, "OptionsSliderTemplate")
+            widget:SetPoint("TOPLEFT", x, y)
+            widget:SetWidth(200)
+            widget:SetMinMaxValues(lowValue, highValue)
+            widget:SetValueStep(1)
+            if widget.SetObeyStepOnDrag then
+                widget:SetObeyStepOnDrag(true)
+            end
+            local lowText = _G[name .. "Low"]
+            local highText = _G[name .. "High"]
+            local offsetCaption = _G[name .. "Text"]
+            if lowText then
+                lowText:SetText(tostring(lowValue))
+            end
+            if highText then
+                highText:SetText(tostring(highValue))
+            end
+            if offsetCaption then
+                offsetCaption:SetText(label .. " " .. read())
+            end
+            widget:SetScript("OnValueChanged", function(self, value)
+                if self._lock then
+                    return
+                end
+                local snapped = Clamp(Snap(value, 1), lowValue, highValue)
+                if math.abs(snapped - value) > 0.01 then
+                    self._lock = true
+                    self:SetValue(snapped)
+                    self._lock = nil
+                end
+                write(snapped)
+                if offsetCaption then
+                    offsetCaption:SetText(label .. " " .. snapped)
+                end
+                RefreshAll()
+            end)
+            if GameTooltip then
+                widget:SetScript("OnEnter", function(self)
+                    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                    GameTooltip:SetText(label, 1, 1, 1)
+                    GameTooltip:AddLine(tooltip, 1, 0.82, 0, true)
+                    GameTooltip:Show()
+                end)
+                widget:SetScript("OnLeave", function()
+                    GameTooltip:Hide()
+                end)
+            end
+            widget._lock = true
+            widget:SetValue(read())
+            widget._lock = nil
+            return widget
+        end
+
+        optionOffsetX = MakeOffsetSlider(
+            "PartyHatsOffsetXSlider", 248, -240, OFFSET_X_MIN, OFFSET_X_MAX,
+            "Horizontal position",
+            "Screen pixels from the nameplate corner. Positive is right. 0 is today's spot. Hat size does not change this.",
+            function()
+                return db.offsetX
+            end,
+            function(value)
+                db.offsetX = value
+            end
+        )
+        optionOffsetY = MakeOffsetSlider(
+            "PartyHatsOffsetYSlider", 248, -304, OFFSET_Y_MIN, OFFSET_Y_MAX,
+            "Vertical position",
+            "Screen pixels from the nameplate corner. Positive is up. 0 is today's spot. Hat size does not change this.",
+            function()
+                return db.offsetY
+            end,
+            function(value)
+                db.offsetY = value
+            end
+        )
+
+        MakeButton(panel, "Reset position", 16, -358, function()
+            db.offsetX = 0
+            db.offsetY = 0
+            Print("Position reset. The hat is back on the nameplate corner.")
+            RefreshAll()
+        end, 150, "Put the hat back on the left corner of the nameplate.")
+
         local preview = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-        preview:SetPoint("TOPLEFT", 16, -352)
+        preview:SetPoint("TOPLEFT", 16, -398)
         preview:SetText("Preview")
 
         local previewNote = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
@@ -2100,7 +2254,7 @@ local function BuildOptions()
         previewNote:SetText("Try the effects without needing a group. Target a friendly player first.")
 
         local previewButton = 210
-        MakeButton(panel, "Test hat on target", 16, -394, function()
+        MakeButton(panel, "Test hat on target", 16, -440, function()
             local problem = TargetPreviewProblem()
             if problem then
                 Print(problem)
@@ -2111,10 +2265,10 @@ local function BuildOptions()
             RefreshAll()
         end, previewButton, "Puts a hat on your current target so you can check size, style, and rotation. "
             .. "Target a friendly player with nameplates on. Click again to take it off.")
-        MakeButton(panel, "Test level-up sparkle", 16, -424, function()
+        MakeButton(panel, "Test level-up sparkle", 16, -470, function()
             TestEffect("levelup")
         end, previewButton, "Plays the level-up sparkle on your target. A hat is added for a moment if they do not already have one.")
-        MakeButton(panel, "Test join confetti", 234, -424, function()
+        MakeButton(panel, "Test join confetti", 234, -470, function()
             TestEffect("join")
         end, previewButton, "Plays the join confetti on your target. A hat is added for a moment if they do not already have one.")
 
@@ -2199,6 +2353,24 @@ RefreshOptions = function()
             rotateCaption:SetText("Rotation " .. FormatDegrees(db.rotation))
         end
     end
+    if optionOffsetX then
+        optionOffsetX._lock = true
+        optionOffsetX:SetValue(db.offsetX or 0)
+        optionOffsetX._lock = nil
+        local xCaption = _G["PartyHatsOffsetXSliderText"]
+        if xCaption then
+            xCaption:SetText("Horizontal position " .. (db.offsetX or 0))
+        end
+    end
+    if optionOffsetY then
+        optionOffsetY._lock = true
+        optionOffsetY:SetValue(db.offsetY or 0)
+        optionOffsetY._lock = nil
+        local yCaption = _G["PartyHatsOffsetYSliderText"]
+        if yCaption then
+            yCaption:SetText("Vertical position " .. (db.offsetY or 0))
+        end
+    end
     if optionStyleDrop and UIDropDownMenu_SetText then
         UIDropDownMenu_SetText(optionStyleDrop, StyleCaption())
     elseif optionStyleText then
@@ -2211,7 +2383,10 @@ local function PrintHelp()
     Print("/partyhats or /ph. Every command below works with either.")
     Print("/partyhats on|off  -  toggle hats.  /partyhats status")
     Print("/partyhats scale <n>  -  hat size from 0.2 to 5. 1 matches the name text; default is 0.75.")
-    Print("/partyhats rotate <degrees>  -  clockwise turn from -90 to 90. 0 is the normal look. rotate reset")
+    Print("/partyhats rotate <degrees>  -  clockwise turn from -90 to 90, around the right side of the brim.")
+    Print("/partyhats x <n>  -  horizontal screen pixels, -100 to 100. Positive is right.")
+    Print("/partyhats y <n>  -  vertical screen pixels, -50 to 100. Positive is up.")
+    Print("/partyhats pos reset  -  back to the nameplate corner.")
     Print("/partyhats style party|christmas|random  -  random rolls once per party.")
     Print("/partyhats leader on|off  -  gold hat for the party or raid leader (default on).")
     Print("/partyhats effects on|off  -  level-up sparkle and join confetti.")
@@ -2331,6 +2506,33 @@ local function HandleSlash(msg)
         db.rotation = math.floor(Clamp(degrees, ROTATION_MIN, ROTATION_MAX) + 0.5)
         Print("Rotation set to " .. FormatDegrees(db.rotation) .. ". Positive is clockwise.")
         RefreshAll()
+    elseif cmd == "x" or cmd == "y" then
+        local axis = cmd == "x" and "offsetX" or "offsetY"
+        local lo = cmd == "x" and OFFSET_X_MIN or OFFSET_Y_MIN
+        local hi = cmd == "x" and OFFSET_X_MAX or OFFSET_Y_MAX
+        local label = cmd == "x" and "Horizontal" or "Vertical"
+        local way = cmd == "x" and "Positive is right." or "Positive is up."
+        if rest == "" then
+            Print(label .. " position is " .. db[axis] .. ". " .. way)
+            return
+        end
+        local number = tonumber(rest)
+        if not number then
+            Print("Usage: /partyhats " .. cmd .. " <pixels>")
+            return
+        end
+        db[axis] = math.floor(Clamp(number, lo, hi) + 0.5)
+        Print(label .. " position set to " .. db[axis] .. ". " .. way)
+        RefreshAll()
+    elseif cmd == "pos" or cmd == "position" then
+        if rest == "reset" then
+            db.offsetX = 0
+            db.offsetY = 0
+            Print("Position reset. The hat is back on the nameplate corner.")
+            RefreshAll()
+            return
+        end
+        Print("Position is " .. db.offsetX .. ", " .. db.offsetY .. ". /partyhats pos reset clears it.")
     elseif cmd == "style" then
         if rest == "" then
             Print(StatusText())
