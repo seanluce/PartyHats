@@ -4,6 +4,7 @@
 ## Author: Party Hats
 ## Version: @project-version@
 ## SavedVariables: PartyHatsDB
+## OptionalDeps: Plater, Platynator, TidyPlates_ThreatPlates
 ## IconTexture: Interface\AddOns\PartyHats\media\party_red_gold
 
 PartyHats.lua

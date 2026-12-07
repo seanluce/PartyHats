@@ -6,6 +6,12 @@ When someone in your party or raid has a nameplate on screen, a hat sits on its 
 
 Friendly nameplates must be on, or there is nothing to hang a hat on. Press Shift+V until friendly nameplates are showing. Inside instances, Blizzard blocks addons from changing friendly nameplates, so party hats usually do not appear in dungeons or raids.
 
+## Nameplate add-ons
+
+Party Hats hangs its hat on the health bar of Plater (`plate.unitFrame.healthBar`), Platynator (the health widget on Platynator's plate), and Threat Plates (`plate.TPFrame.visual.Healthbar`). If one of those is installed it loads first. `/ph debug` prints the anchor it chose (`Plater`, `Platynator`, `Threat Plates`, `Blizzard`, or `nameplate`).
+
+If Blizzard's nameplate is hidden and none of those bars is on the plate yet, the hat uses the nameplate's top-left corner until the add-on's own bar appears.
+
 Hat textures were created with AI assistance.
 
 ## Install
@@ -55,9 +61,9 @@ https://github.com/seanluce/PartyHats/issues
 To release, bump the CHANGELOG and run:
 
 ```bash
-git tag v1.3.3 && git push --tags
+git tag v1.3.4 && git push --tags
 ```
 
-Use the version you are releasing in place of `v1.3.3`. CurseForge's packager builds and uploads it automatically. The packager replaces `@project-version@` in the TOC with that tag, without the leading `v`.
+Use the version you are releasing in place of `v1.3.4`. CurseForge's packager builds and uploads it automatically. The packager replaces `@project-version@` in the TOC with that tag, without the leading `v`.
 
 Source renders live in `art/`. The scripts that turn them into textures live in `tools/`. Neither is included in the packaged add-on.

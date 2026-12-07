@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.4
+
+- Hats anchor to Plater, Platynator, and Threat Plates health bars.
+
 ## 1.3.3
 
 - Hats now rotate around the right side of the brim.

@@ -150,6 +150,7 @@ local optionsCategoryID
 local textureTest
 local EachVisiblePlate
 local TestEffect
+local HatIsShown
 
 local function Print(msg)
     if DEFAULT_CHAT_FRAME then
@@ -669,22 +670,144 @@ local function UnitFrameOf(plate)
     return nil
 end
 
-local function AnchorOf(plate)
-    local unitFrame = UnitFrameOf(plate)
-    if not unitFrame then
-        return plate
+local function UsableBar(widget)
+    return widget and not PlateForbidden(widget) and Shown(widget) and WidgetWidth(widget) > 1
+end
+
+local function ChildList(frame)
+    if not frame or PlateForbidden(frame) or not frame.GetChildren then
+        return nil
     end
-    local bar = unitFrame.healthBar
-    if Shown(bar) and WidgetWidth(bar) > 1 then
-        return bar
+    local ok, children = pcall(function()
+        return { frame:GetChildren() }
+    end)
+    if not ok or type(children) ~= "table" then
+        return nil
     end
-    if Shown(unitFrame.HealthBarsContainer) then
-        return unitFrame.HealthBarsContainer
+    return children
+end
+
+-- Platynator parents its display to the Blizzard nameplate and does not store
+-- it on a named field. The display has a widgets list; the health bar widget
+-- has details.kind == "health" and a statusBar.
+-- https://github.com/WOWRainbowUI/RainbowUI-Retail/blob/master/AddOns/Platynator/Display/Initialize.lua
+-- https://github.com/WOWRainbowUI/RainbowUI-Retail/blob/master/AddOns/Platynator/Display/Widgets.lua
+local function PlatynatorDisplay(plate, hat)
+    local cached = hat and hat.platyDisplay
+    if cached and not PlateForbidden(cached) and cached.GetParent then
+        local ok, parent = pcall(cached.GetParent, cached)
+        if ok and parent == plate and type(cached.widgets) == "table" then
+            return cached
+        end
     end
-    if Shown(unitFrame.name) then
-        return unitFrame.name
+    local children = ChildList(plate)
+    if not children then
+        return nil
     end
-    return unitFrame
+    for i = 1, #children do
+        local child = children[i]
+        if child and type(child.widgets) == "table" and not PlateForbidden(child) then
+            if hat then
+                hat.platyDisplay = child
+            end
+            return child
+        end
+    end
+    if hat then
+        hat.platyDisplay = nil
+    end
+    return nil
+end
+
+local function PlatynatorHealth(display)
+    local widgets = display.widgets
+    if type(widgets) ~= "table" then
+        return nil
+    end
+    for i = 1, #widgets do
+        local widget = widgets[i]
+        local details = widget and widget.details
+        if details and details.kind == "health" then
+            if UsableBar(widget.statusBar) then
+                return widget.statusBar
+            end
+            if widget.statusBar and not PlateForbidden(widget.statusBar) and Shown(widget) then
+                return widget
+            end
+        end
+    end
+    return nil
+end
+
+-- anchor, parent, provider, claimed
+-- claimed means an add-on owns this plate, so a missing bar must not fall
+-- through to Blizzard's hidden UnitFrame.
+local function ResolveAnchor(plate, hat)
+    if not plate or PlateForbidden(plate) then
+        return nil, nil, "none", false
+    end
+
+    -- Plater: plate.unitFrame.healthBar (unitFramePlater is the same frame).
+    -- https://github.com/Tercioo/Plater-Nameplates/blob/master/Plater.lua
+    local plater = plate.unitFrame or plate.unitFramePlater
+    if plater and not PlateForbidden(plater) then
+        local bar = plater.healthBar
+        if UsableBar(bar) then
+            return bar, plater, "Plater", true
+        end
+        if Shown(plater) then
+            return nil, plater, "Plater", true
+        end
+    end
+
+    -- Threat Plates: plate.TPFrame.visual.Healthbar, alias visual.healthbar.
+    -- Active is false when this plate is not one Threat Plates is drawing.
+    -- https://github.com/Backupiseasy/ThreatPlates/blob/main/Nameplate.lua
+    -- https://github.com/Backupiseasy/ThreatPlates/blob/main/Elements/Healthbar.lua
+    local tp = plate.TPFrame
+    if tp and tp.Active and not PlateForbidden(tp) then
+        local visual = tp.visual
+        local bar = visual and (visual.Healthbar or visual.healthbar)
+        if UsableBar(bar) then
+            return bar, tp, "Threat Plates", true
+        end
+        if visual and Shown(visual.NameText) and not PlateForbidden(visual.NameText) then
+            return visual.NameText, tp, "Threat Plates", true
+        end
+        return nil, tp, "Threat Plates", true
+    end
+
+    local platy = PlatynatorDisplay(plate, hat)
+    if platy then
+        if not Shown(platy) then
+            return nil, platy, "Platynator", true
+        end
+        local bar = PlatynatorHealth(platy)
+        if bar then
+            return bar, platy, "Platynator", true
+        end
+        return nil, platy, "Platynator", true
+    end
+
+    local unitFrame = plate.UnitFrame
+    if unitFrame and not PlateForbidden(unitFrame) and Shown(unitFrame) then
+        local bar = unitFrame.healthBar
+        if UsableBar(bar) then
+            return bar, unitFrame, "Blizzard", false
+        end
+        if Shown(unitFrame.HealthBarsContainer) and not PlateForbidden(unitFrame.HealthBarsContainer) then
+            return unitFrame.HealthBarsContainer, unitFrame, "Blizzard", false
+        end
+        if Shown(unitFrame.name) and not PlateForbidden(unitFrame.name) then
+            return unitFrame.name, unitFrame, "Blizzard", false
+        end
+        return unitFrame, unitFrame, "Blizzard", false
+    end
+
+    if Shown(plate) then
+        return plate, plate, "nameplate", false
+    end
+    return nil, plate, "hidden", false
 end
 
 local function NameHeight(plate)
@@ -1309,10 +1432,12 @@ end
 
 -- Nameplate roots are often alpha 0 or clip children. Follow the anchor in
 -- screen space from UIParent so the hat is not clipped or faded with them.
-local function AnchorOnPlate(hat, plate, anchor, size)
-    local parent = plate
-    if plate.UnitFrame and not PlateForbidden(plate.UnitFrame) then
-        parent = plate.UnitFrame
+local function AnchorOnPlate(hat, plate, anchor, size, parent)
+    if not parent then
+        parent = plate
+        if plate.UnitFrame and Shown(plate.UnitFrame) and not PlateForbidden(plate.UnitFrame) then
+            parent = plate.UnitFrame
+        end
     end
     local ok = pcall(hat.outer.SetParent, hat.outer, parent)
     if not ok then
@@ -1340,24 +1465,38 @@ local function ApplyHatBox(hat, plate)
 end
 
 local function PlaceHat(hat, plate)
-    local anchor = AnchorOf(plate)
     ApplyHatBox(hat, plate)
-    hat.anchor = anchor
     hat.plate = plate
     hat.follow = true
     hat.outer:SetScript("OnUpdate", function(self)
         if not hat.follow then
             return
         end
-        local left, top, scale = ScreenEdge(hat.anchor)
+        -- Re-resolve every frame so a nameplate add-on that builds its frame
+        -- after NAME_PLATE_UNIT_ADDED is picked up without waiting on a reload.
+        local anchor, parent, provider = ResolveAnchor(plate, hat)
+        hat.anchor = anchor
+        hat.anchorParent = parent
+        hat.provider = provider
+        if not anchor then
+            if HatIsShown(hat) then
+                hat.outer:Hide()
+            end
+            return
+        end
+        if not HatIsShown(hat) then
+            hat.outer:Show()
+        end
+        local left, top, scale = ScreenEdge(anchor)
         if not left then
-            left, top, scale = ScreenEdge(hat.plate)
+            left, top, scale = ScreenEdge(plate)
         end
         if not left then
             local ox, oy = HatOffset()
-            if not hat.anchored or hat.anchorOX ~= ox or hat.anchorOY ~= oy then
-                hat.anchored = AnchorOnPlate(hat, plate, anchor, hat.size)
+            if not hat.anchored or hat.anchorOX ~= ox or hat.anchorOY ~= oy or hat.anchoredTo ~= anchor then
+                hat.anchored = AnchorOnPlate(hat, plate, anchor, hat.size, parent)
                 hat.anchorOX, hat.anchorOY = ox, oy
+                hat.anchoredTo = anchor
             end
             return
         end
@@ -1435,6 +1574,13 @@ local function ShowOnPlate(unit, plate)
     hat.plate = plate
     PlaceHat(hat, plate)
     ApplyLook(hat, unit)
+    -- A replacement nameplate may not have built its bar yet. Leave the join
+    -- burst armed and let the follow tick show the hat once the bar exists.
+    local anchor = ResolveAnchor(plate, hat)
+    if not anchor then
+        hat.outer:Hide()
+        return hat
+    end
     hat.outer:Show()
     -- Confetti is armed by a roster join, not by a nameplate coming back.
     local celebrate = false
@@ -1481,7 +1627,7 @@ EachVisiblePlate = function(fn)
     end
 end
 
-local function HatIsShown(hat)
+HatIsShown = function(hat)
     if not hat or not hat.outer or not hat.outer.IsShown then
         return false
     end
@@ -1505,7 +1651,9 @@ local function RescanPlates()
         seen[plate] = true
         if ShouldHat(token) then
             local hat = hatsByPlate[plate]
-            if not hat or hat.token ~= token or not HatIsShown(hat) then
+            local guid = PlainGUID(token)
+            local waiting = guid and pendingJoin[guid]
+            if not hat or hat.token ~= token or not HatIsShown(hat) or waiting then
                 ShowOnPlate(token, plate)
             else
                 local size = HatSize(plate)
@@ -1867,8 +2015,9 @@ local function DebugPlates()
                 hatState = string.format("hat=%s w=%.0f", shown and "shown" or "hidden", width)
             end
             local party = ProbeText(UnitInParty, token)
+            local _, _, provider = ResolveAnchor(plate, hat)
             Print(string.format(
-                "%d %s member=%s inParty=%s inRaid=%s vsParty1=%s vsPlayer=%s vsTarget=%s %s",
+                "%d %s member=%s inParty=%s inRaid=%s vsParty1=%s vsPlayer=%s vsTarget=%s %s anchor=%s",
                 i,
                 token,
                 (party == "yes" or InGroupUnit(token)) and "yes" or "no",
@@ -1877,7 +2026,8 @@ local function DebugPlates()
                 ProbeText(UnitIsUnit, token, "party1"),
                 ProbeText(UnitIsUnit, token, "player"),
                 ProbeText(UnitIsUnit, token, "target"),
-                hatState
+                hatState,
+                provider or "none"
             ))
         end
     end
