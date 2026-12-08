@@ -10,20 +10,30 @@ local DISPLAY_NAME = "Party Hats"
 local MEDIA = "Interface\\AddOns\\PartyHats\\media\\"
 
 -- Scale 1 draws the hat about as tall as the name text. The saved default is
--- 0.75, which is 25% smaller. VISIBLE is the opaque fraction of hat_*.tga
--- (tools/generate_hats.py). BOTTOM_INSET tucks the transparent footer so the
--- brim sits on the nameplate corner.
+-- 4.55. VISIBLE is the opaque fraction of hat_*.tga (tools/generate_hats.py).
+-- BOTTOM_INSET tucks the transparent footer so the brim sits on the nameplate
+-- corner. TILT_NUDGE shifts that corner right to match the painted tilt.
 local VISIBLE = 0.90
 local BOTTOM_INSET = 0.08
 local TILT_NUDGE = 0.12
 
--- Clockwise degrees added on top of the tilt painted into the textures.
--- 0 is the shipped art. Positive turns the tip to the right.
+-- Tuned in game and folded into the anchor. Slider 0 is this pose: -5°
+-- (counterclockwise), 5px left, and 3px down from the old corner. X and Y are
+-- screen pixels and are not multiplied by hat size, so the bake is those
+-- exact pixels on every anchor.
+local BAKED_ROTATION = -5
+local BAKED_OFFSET_X = -5
+local BAKED_OFFSET_Y = -3
+local ANCHOR_VERSION = 2
+local OLD_DEFAULT_SCALE = 0.75
+
+-- Clockwise degrees added on top of the baked turn and the painted tilt.
+-- Slider 0 is the tuned look. Positive turns the tip to the right.
 local ROTATION_MIN = -90
 local ROTATION_MAX = 90
 
--- Screen pixels added to the nameplate anchor. Positive X is right, positive
--- Y is up. They do not grow when the hat size changes.
+-- Extra screen pixels on top of the baked nudge. Positive X is right,
+-- positive Y is up. They do not grow when the hat size changes.
 local OFFSET_X_MIN, OFFSET_X_MAX = -100, 100
 local OFFSET_Y_MIN, OFFSET_Y_MAX = -50, 100
 
@@ -117,7 +127,7 @@ local STYLE_ALIASES = {
 
 local DEFAULTS = {
     enabled = true,
-    scale = 0.75,
+    scale = 4.55,
     testMode = false,
     style = "party",
     showLeader = true,
@@ -1235,17 +1245,17 @@ end
 local function HatDegrees()
     local degrees = db and db.rotation or 0
     if type(degrees) ~= "number" then
-        return 0
+        degrees = 0
     end
-    return degrees
+    return degrees + BAKED_ROTATION
 end
 
 -- WoW Forever's Texture:SetRotation ignores the origin and spins around the
 -- bottom-left of the texture, which is why 1.3.2 looked hinged on the left.
 -- The tex coords are turned here instead. The pivot is the center of the
 -- padded texture, and that center is the brim point from PIVOT_X_FRACTION.
--- Positive degrees are clockwise. Sampling counter-clockwise in y-down space
--- makes the image appear clockwise, and 0° is an identity mapping.
+-- Positive slider degrees are clockwise, on top of BAKED_ROTATION. Sampling
+-- counter-clockwise in y-down space makes the image appear clockwise.
 local function ApplyIconRotation(icon)
     if not icon then
         return
@@ -1449,10 +1459,10 @@ local function AnchorOnPlate(hat, plate, anchor, size, parent)
     MatchStrata(hat, plate)
     hat.outer:ClearAllPoints()
     local ox, oy = HatOffset()
-    local x = size * TILT_NUDGE + ox
-    local y = -size * BOTTOM_INSET + oy
+    local x = size * TILT_NUDGE + BAKED_OFFSET_X + ox
+    local y = -size * BOTTOM_INSET + BAKED_OFFSET_Y + oy
     if not pcall(hat.outer.SetPoint, hat.outer, "BOTTOM", anchor, "TOPLEFT", x, y) then
-        pcall(hat.outer.SetPoint, hat.outer, "TOPLEFT", parent, "TOPLEFT", 0, size * 0.2)
+        pcall(hat.outer.SetPoint, hat.outer, "TOPLEFT", parent, "TOPLEFT", BAKED_OFFSET_X + ox, size * 0.2 + BAKED_OFFSET_Y + oy)
     end
     return true
 end
@@ -1512,8 +1522,8 @@ local function PlaceHat(hat, plate)
             end
         end
         local ox, oy = HatOffset()
-        local x = left * scale / uiScale + hat.size * TILT_NUDGE + ox
-        local y = top * scale / uiScale - hat.size * BOTTOM_INSET + oy
+        local x = left * scale / uiScale + hat.size * TILT_NUDGE + BAKED_OFFSET_X + ox
+        local y = top * scale / uiScale - hat.size * BOTTOM_INSET + BAKED_OFFSET_Y + oy
         self:ClearAllPoints()
         pcall(self.SetPoint, self, "BOTTOM", UIParent, "BOTTOMLEFT", x, y)
     end)
@@ -1825,6 +1835,33 @@ local function InitDB()
     end
     if type(PartyHatsDB) ~= "table" then
         PartyHatsDB = {}
+    end
+    -- One-time move onto the tuned anchor. X/Y were never scaled by hat size,
+    -- so the bake is a flat -5px, -3px, and -5°. Subtracting those from a
+    -- saved slider keeps that hat where it was. A save still on the old
+    -- 0/0/0 and scale 0.75 never chose a pose, so it takes the new look.
+    if PartyHatsDB.anchorVersion ~= ANCHOR_VERSION then
+        local hadSave = PartyHatsDB.scale ~= nil or PartyHatsDB.rotation ~= nil
+            or PartyHatsDB.offsetX ~= nil or PartyHatsDB.offsetY ~= nil
+        if hadSave then
+            local rot = PartyHatsDB.rotation or 0
+            local ox = PartyHatsDB.offsetX or 0
+            local oy = PartyHatsDB.offsetY or 0
+            local scale = PartyHatsDB.scale
+            local oldDefault = (scale == nil or scale == OLD_DEFAULT_SCALE)
+                and rot == 0 and ox == 0 and oy == 0
+            if oldDefault then
+                PartyHatsDB.scale = DEFAULTS.scale
+                PartyHatsDB.rotation = 0
+                PartyHatsDB.offsetX = 0
+                PartyHatsDB.offsetY = 0
+            else
+                PartyHatsDB.rotation = rot - BAKED_ROTATION
+                PartyHatsDB.offsetX = ox - BAKED_OFFSET_X
+                PartyHatsDB.offsetY = oy - BAKED_OFFSET_Y
+            end
+        end
+        PartyHatsDB.anchorVersion = ANCHOR_VERSION
     end
     for key, value in pairs(DEFAULTS) do
         if PartyHatsDB[key] == nil then
@@ -2248,7 +2285,7 @@ local function BuildOptions()
             slider:SetScript("OnEnter", function(self)
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
                 GameTooltip:SetText("Hat size", 1, 1, 1)
-                GameTooltip:AddLine("How big the hat is. 1 is about the height of the name. The default is 0.75.", 1, 0.82, 0, true)
+                GameTooltip:AddLine("How big the hat is. 1 is about the height of the name. The default is 4.55.", 1, 0.82, 0, true)
                 GameTooltip:Show()
             end)
             slider:SetScript("OnLeave", function()
@@ -2366,7 +2403,7 @@ local function BuildOptions()
         optionOffsetX = MakeOffsetSlider(
             "PartyHatsOffsetXSlider", 248, -240, OFFSET_X_MIN, OFFSET_X_MAX,
             "Horizontal position",
-            "Screen pixels from the nameplate corner. Positive is right. 0 is today's spot. Hat size does not change this.",
+            "Screen pixels from the normal spot. Positive is right. 0 is that spot. Hat size does not change this.",
             function()
                 return db.offsetX
             end,
@@ -2377,7 +2414,7 @@ local function BuildOptions()
         optionOffsetY = MakeOffsetSlider(
             "PartyHatsOffsetYSlider", 248, -304, OFFSET_Y_MIN, OFFSET_Y_MAX,
             "Vertical position",
-            "Screen pixels from the nameplate corner. Positive is up. 0 is today's spot. Hat size does not change this.",
+            "Screen pixels from the normal spot. Positive is up. 0 is that spot. Hat size does not change this.",
             function()
                 return db.offsetY
             end,
@@ -2389,9 +2426,9 @@ local function BuildOptions()
         MakeButton(panel, "Reset position", 16, -358, function()
             db.offsetX = 0
             db.offsetY = 0
-            Print("Position reset. The hat is back on the nameplate corner.")
+            Print("Position reset.")
             RefreshAll()
-        end, 150, "Put the hat back on the left corner of the nameplate.")
+        end, 150, "Put the hat back on its normal spot.")
 
         local preview = panel:CreateFontString(nil, "ARTWORK", "GameFontNormal")
         preview:SetPoint("TOPLEFT", 16, -398)
@@ -2532,11 +2569,11 @@ local function PrintHelp()
     Print("Hats on party nameplates. Friendly nameplates must be on (Shift+V).")
     Print("/partyhats or /ph. Every command below works with either.")
     Print("/partyhats on|off  -  toggle hats.  /partyhats status")
-    Print("/partyhats scale <n>  -  hat size from 0.2 to 5. 1 matches the name text; default is 0.75.")
+    Print("/partyhats scale <n>  -  hat size from 0.2 to 5. 1 matches the name text; default is 4.55.")
     Print("/partyhats rotate <degrees>  -  clockwise turn from -90 to 90, around the right side of the brim.")
     Print("/partyhats x <n>  -  horizontal screen pixels, -100 to 100. Positive is right.")
     Print("/partyhats y <n>  -  vertical screen pixels, -50 to 100. Positive is up.")
-    Print("/partyhats pos reset  -  back to the nameplate corner.")
+    Print("/partyhats pos reset  -  back to the default spot.")
     Print("/partyhats style party|christmas|random  -  random rolls once per party.")
     Print("/partyhats leader on|off  -  gold hat for the party or raid leader (default on).")
     Print("/partyhats effects on|off  -  level-up sparkle and join confetti.")
@@ -2630,7 +2667,7 @@ local function HandleSlash(msg)
     elseif cmd == "scale" or cmd == "size" then
         local number = tonumber(rest)
         if not number then
-            Print("Hat size is " .. FormatNumber(db.scale) .. ". Default 0.75. Try /partyhats scale 1")
+            Print("Hat size is " .. FormatNumber(db.scale) .. ". Default 4.55. Try /partyhats scale 1")
             return
         end
         db.scale = Clamp(number, 0.2, 5)
@@ -2678,7 +2715,7 @@ local function HandleSlash(msg)
         if rest == "reset" then
             db.offsetX = 0
             db.offsetY = 0
-            Print("Position reset. The hat is back on the nameplate corner.")
+            Print("Position reset.")
             RefreshAll()
             return
         end
