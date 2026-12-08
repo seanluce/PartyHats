@@ -48,19 +48,19 @@ local PIVOT_X_FRACTION = 2 / 3
 
 -- Brim of the original 128 art. Origin is the top-left, y grows downward.
 -- x0 and x1 are the left and right ends. y is the bottom edge at the pivot.
--- Rounded pixels: party (80, 114), christmas (93, 111), kitty (81, 118).
+-- Rounded pixels: party (80, 114), christmas (93, 111), kitty (79, 109).
 local BRIM = {
     party = { x0 = 29, x1 = 106, y = 114 },
     christmas = { x0 = 36, x1 = 122, y = 111 },
-    -- Beanie hem. Same 2/3-from-the-left rule as the other brims.
-    kitty = { x0 = 9, x1 = 117, y = 118 },
+    -- Front of the beanie hem, after the interior opening is cut away.
+    kitty = { x0 = 16, x1 = 111, y = 109 },
 }
 
 -- Beanies are shorter than the cones, so the shared size slider would draw
 -- them small. This extra scale is not saved. offsetY is screen pixels
 -- (positive up) that tuck the hem onto the bar the way the cone brim sits.
 local STYLE_TUNE = {
-    kitty = { scale = 1.15, offsetX = 0, offsetY = -4 },
+    kitty = { scale = 1.15, offsetX = 0, offsetY = -9 },
 }
 
 local function PivotPixel(kind)

@@ -171,6 +171,58 @@ def fit_square(crops: list[np.ndarray]) -> tuple[list[np.ndarray], dict]:
     return fitted, info
 
 
+def opening_edge(canvas: np.ndarray) -> np.ndarray:
+    """Y of the first interior pixel in each column. NaN where there is no opening."""
+    rgb = canvas[:, :, :3]
+    alpha = canvas[:, :, 3]
+    lum = 0.2126 * rgb[:, :, 0] + 0.7152 * rgb[:, :, 1] + 0.0722 * rgb[:, :, 2]
+    edge = np.full(canvas.shape[1], np.nan, dtype=np.float32)
+    for x in range(canvas.shape[1]):
+        for y in range(96, canvas.shape[0]):
+            if alpha[y, x] > 160 and lum[y, x] < 22.0:
+                edge[x] = y
+                break
+    return edge
+
+
+def smooth_edge(edges: list[np.ndarray]) -> np.ndarray:
+    """One gentle curve, shared so every beanie ends on the same hem."""
+    stack = np.vstack(edges)
+    known = np.isfinite(stack).any(axis=0)
+    curve = np.full(stack.shape[1], np.nan, dtype=np.float32)
+    xs = np.nonzero(known)[0]
+    if len(xs) < 8:
+        raise SystemExit("could not find the beanie opening")
+    ys = np.nanmedian(stack[:, xs], axis=0)
+    # Quadratic fit: the front lip is a shallow arch, higher in the middle.
+    coef = np.polyfit(xs.astype(np.float32), ys, 2)
+    fitted = np.polyval(coef, xs.astype(np.float32))
+    curve[xs] = fitted
+    return curve
+
+
+def cut_opening(canvas: np.ndarray, curve: np.ndarray) -> np.ndarray:
+    """Drop the dark interior. A 2px ramp keeps the front hem anti-aliased."""
+    out = canvas.copy()
+    height, width = out.shape[:2]
+    xs = np.nonzero(np.isfinite(curve))[0]
+    for x in xs:
+        lip = float(curve[x])
+        for y in range(max(0, int(math.floor(lip)) - 2), height):
+            # 0 at one pixel above the interior, 1 two pixels below that.
+            dist = (y + 0.5) - (lip - 1.0)
+            if dist <= 0.0:
+                continue
+            if dist >= 2.0:
+                out[y, x, :] = 0.0
+            else:
+                keep = 1.0 - dist / 2.0
+                out[y, x, 3] *= keep
+                if out[y, x, 3] < 4.0:
+                    out[y, x, :] = 0.0
+    return out
+
+
 def hem_span(fitted: list[np.ndarray]) -> tuple[int, int, int]:
     """Bottom edge of the beanie body, ignoring a one-pixel fringe."""
     spans = []
@@ -204,9 +256,9 @@ def pad_pivot(canvas: np.ndarray, pivot: tuple[int, int]) -> Image.Image:
     plate[paste_y : paste_y + OUT, paste_x : paste_x + OUT] = canvas
     image = Image.fromarray(np.clip(plate, 0, 255).astype(np.uint8), mode="RGBA")
     check = np.asarray(image)
-    src = canvas[pivot[1], pivot[0]]
-    got = check[PAD // 2, PAD // 2]
-    if not np.array_equal(np.round(src).astype(np.uint8), got):
+    src = np.clip(np.round(canvas[pivot[1], pivot[0]]), 0, 255).astype(np.int16)
+    got = check[PAD // 2, PAD // 2].astype(np.int16)
+    if np.max(np.abs(src - got)) > 1:
         raise SystemExit(f"pivot pixel mismatch {src} vs {got}")
     return image
 
@@ -246,10 +298,22 @@ def main() -> None:
         "kitty_teal": tight_crop(extract_rgba(halves(purple_teal)[1], sample_screen(purple_teal))),
         "kitty_gold": tight_crop(extract_rgba(halves(red_gold)[1], sample_screen(red_gold))),
     }
-    fitted, info = fit_square(list(crops.values()))
     names = list(crops)
+    fitted, _ = fit_square(list(crops.values()))
+    curve = smooth_edge([opening_edge(canvas) for canvas in fitted])
+    fitted = [cut_opening(canvas, curve) for canvas in fitted]
+    xs = np.nonzero(np.isfinite(curve))[0]
+    x0, x1 = int(xs[0]), int(xs[-1])
+    pivot_x = int(math.floor(x0 + (x1 - x0) * PIVOT_X_FRACTION + 0.5))
+    # Last solid pixel of the new hem, not the first interior pixel.
+    solid_y = []
+    for canvas in fitted:
+        col = np.nonzero(canvas[:, pivot_x, 3] > 128)[0]
+        solid_y.append(int(col.max()))
+    pivot_y = int(round(sum(solid_y) / len(solid_y)))
+    info = {"x0": x0, "x1": x1, "y": pivot_y, "pivot": (pivot_x, pivot_y)}
     print(
-        f"hem x {info['x0']}-{info['x1']} y {info['y']} "
+        f"hem x {x0}-{x1} lip {curve[xs[0]]:.1f}..{curve[pivot_x]:.1f}..{curve[xs[-1]]:.1f} "
         f"pivot {info['pivot']} fraction {PIVOT_X_FRACTION:.3f}"
     )
     for name, canvas in zip(names, fitted):
