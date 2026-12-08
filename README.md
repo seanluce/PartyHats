@@ -2,7 +2,7 @@
 
 Party hats on group nameplates for WoW Classic Era and WoW Forever.
 
-When someone in your party or raid has a nameplate on screen, a hat sits on its left corner. The party leader, or the raid leader in a raid, wears the gold hat. Everyone else cycles through the other hats in the current style. Styles are striped party cones, Christmas hats, kitty beanies, or random (one style rolled when a party forms and kept until it ends). Joining the group plays a short confetti burst, and leveling up plays a sparkle. You can set the size from 0.2 to 5. The default is 4, about four times the name text. Turn the hats by up to 90 degrees, clockwise or counterclockwise, around a point on the bottom of the brim, one-third of the brim width in from the right. Positive rotation is clockwise (the tip swings to the right). Zero is the normal look, which already includes a 5 degree counterclockwise turn. Horizontal and vertical position are screen pixels from that normal spot: positive is right and up, and they do not change when the hat size changes. Change the rest from the settings panel under Game Menu, Interface, AddOns, Party Hats. WoW Forever has no personal nameplate, so there is no hat on yourself.
+When someone in your party or raid has a nameplate on screen, a hat sits on its left corner. The party leader, or the raid leader in a raid, wears the gold hat. Everyone else cycles through the other hats in the current style. Styles are striped party cones, Christmas hats, kitty beanies, pirate tricorns, or random (one style rolled when a party forms and kept until it ends). Every style sits on the same spot at the same slider values. Joining the group plays a short confetti burst, and leveling up plays a sparkle. You can set the size from 0.2 to 5. The default is 4, about four times the name text. Turn the hats by up to 90 degrees, clockwise or counterclockwise, around a point on the bottom of the brim, one-third of the brim width in from the right. Positive rotation is clockwise (the tip swings to the right). Zero is the normal look, which already includes a 5 degree counterclockwise turn. Horizontal and vertical position are screen pixels from that normal spot: positive is right and up, and they do not change when the hat size changes. Change the rest from the settings panel under Game Menu, Interface, AddOns, Party Hats. WoW Forever has no personal nameplate, so there is no hat on yourself.
 
 Friendly nameplates must be on, or there is nothing to hang a hat on. Press Shift+V until friendly nameplates are showing. Inside instances, Blizzard blocks addons from changing friendly nameplates, so party hats usually do not appear in dungeons or raids.
 
@@ -36,6 +36,7 @@ To try the current source before a release, clone this repository and rename the
 | `/ph style party` | Striped party cones. This is the default. |
 | `/ph style christmas` | Christmas hats. |
 | `/ph style kitty` | Dark beanies. Party members wear purple or teal ears. The leader wears gold ears when leader gold is on. |
+| `/ph style pirate` | Tricorns. Party members wear a red or teal plume. The leader wears the captain's hat when leader gold is on. |
 | `/ph style random` | Roll one style when a party forms. |
 | `/ph scale 1` | Hat size from 0.2 to 5. `1` is about the height of the name text. The default is `4`. |
 | `/ph rotate 15` | Extra clockwise turn, from -90 to 90, around the right side of the brim. `0` is the normal look. `/ph rotate reset` clears it. |
@@ -49,7 +50,7 @@ To try the current source before a release, clone this repository and rename the
 | `/ph test join` | Play the join confetti on your target. |
 | `/ph help` | Print the command list in chat. |
 
-`cone`, `xmas`, `santa`, and `roll` are accepted as style names. Settings are saved in `PartyHatsDB`.
+`cone`, `xmas`, `santa`, `cat`, and `roll` are accepted as style names. Settings are saved in `PartyHatsDB`.
 
 `/ph debug` is a debug command. It lists visible nameplates and shows a texture test in the middle of the screen. `/ph debug hide` clears that test. It is not part of the settings panel.
 

@@ -42,31 +42,36 @@ local OFFSET_Y_MIN, OFFSET_Y_MAX = -50, 100
 local TEX_SRC = 128
 local TEX_PAD = 512
 
--- Share of the brim width measured from the left end. 2/3 is one-third of
--- the brim in from the right, between the center and the right tip.
-local PIVOT_X_FRACTION = 2 / 3
+-- Offsets below were measured at hat size 4 and the 14px name fallback.
+-- They scale with the current hat size so the styles still share a spot.
+local FIT_REF_SIZE = (14 / VISIBLE) * 4
 
--- Brim of the original 128 art. Origin is the top-left, y grows downward.
--- x0 and x1 are the left and right ends. y is the bottom edge at the pivot.
--- Rounded pixels: party (80, 114), christmas (93, 111), kitty (79, 109).
-local BRIM = {
-    party = { x0 = 29, x1 = 106, y = 114 },
-    christmas = { x0 = 36, x1 = 122, y = 111 },
-    -- Front of the beanie hem, after the interior opening is cut away.
-    kitty = { x0 = 16, x1 = 111, y = 109 },
-}
-
--- Beanies are shorter than the cones, so the shared size slider would draw
--- them small. This extra scale is not saved. offsetY is screen pixels
--- (positive up) that tuck the hem onto the bar the way the cone brim sits.
-local STYLE_TUNE = {
-    kitty = { scale = 1.15, offsetX = 0, offsetY = -9 },
+-- One row per style, measured from the texture alpha (y grows downward).
+-- The base is the brim or hem: the widest run of the bottom edge within
+-- 32px of the lowest pixel. Party is the reference Sean tuned, so its row
+-- is identity and slider 0 stays that cone. Other rows move the base center
+-- onto the party base, match the base length, and turn the base until it
+-- leans the same way. offsetX and offsetY are screen pixels (positive X
+-- right, positive Y up). rotation is clockwise degrees added at slider 0.
+-- The pivot sits on the base, one-third of the base width in from the right.
+local STYLE_FIT = {
+    party = {
+        offsetX = 0, offsetY = 0, scale = 1, rotation = 0, pivotX = 80, pivotY = 114,
+    },
+    christmas = {
+        offsetX = -4.46, offsetY = -1.58, scale = 0.8999, rotation = -6.41, pivotX = 93, pivotY = 109,
+    },
+    kitty = {
+        offsetX = 3.48, offsetY = -1.94, scale = 0.7671, rotation = -16.37, pivotX = 81, pivotY = 110,
+    },
+    pirate = {
+        offsetX = 3.70, offsetY = 2.22, scale = 0.7818, rotation = -16.73, pivotX = 80, pivotY = 122,
+    },
 }
 
 local function PivotPixel(kind)
-    local brim = BRIM[kind] or BRIM.party
-    local x = math.floor(brim.x0 + (brim.x1 - brim.x0) * PIVOT_X_FRACTION + 0.5)
-    return x, brim.y
+    local fit = STYLE_FIT[kind] or STYLE_FIT.party
+    return fit.pivotX, fit.pivotY
 end
 
 local function ArtPaste(kind)
@@ -106,6 +111,15 @@ local STYLES = {
         },
         leader = MEDIA .. "kitty_gold.tga",
     },
+    pirate = {
+        label = "Pirate",
+        -- Red and teal plumes cycle across the group. The captain is the leader only.
+        hats = {
+            MEDIA .. "pirate_red.tga",
+            MEDIA .. "pirate_teal.tga",
+        },
+        leader = MEDIA .. "pirate_gold.tga",
+    },
 }
 
 local LEADER_TEXTURE = MEDIA .. "leader_overlay.tga"
@@ -141,6 +155,7 @@ local STYLE_ALIASES = {
     santa = "christmas",
     kitty = "kitty",
     cat = "kitty",
+    pirate = "pirate",
     random = "random",
     roll = "random",
 }
@@ -858,10 +873,8 @@ local function HatSize(plate)
         scale = DEFAULTS.scale
     end
     local size = (NameHeight(plate) / VISIBLE) * scale
-    local tune = STYLE_TUNE[ResolvedStyle()]
-    if tune then
-        size = size * tune.scale
-    end
+    local fit = STYLE_FIT[ResolvedStyle()] or STYLE_FIT.party
+    size = size * fit.scale
     if size < 8 then
         size = 8
     elseif size > 96 then
@@ -1271,13 +1284,14 @@ local function HatDegrees()
     if type(degrees) ~= "number" then
         degrees = 0
     end
-    return degrees + BAKED_ROTATION
+    local fit = STYLE_FIT[ResolvedStyle()] or STYLE_FIT.party
+    return degrees + BAKED_ROTATION + fit.rotation
 end
 
 -- WoW Forever's Texture:SetRotation ignores the origin and spins around the
 -- bottom-left of the texture, which is why 1.3.2 looked hinged on the left.
 -- The tex coords are turned here instead. The pivot is the center of the
--- padded texture, and that center is the brim point from PIVOT_X_FRACTION.
+-- padded texture, which is that style's base point from STYLE_FIT.
 -- Positive slider degrees are clockwise, on top of BAKED_ROTATION. Sampling
 -- counter-clockwise in y-down space makes the image appear clockwise.
 local function ApplyIconRotation(icon)
@@ -1341,12 +1355,20 @@ local function HatOffset()
     return x, y
 end
 
-local function StyleNudge()
-    local tune = STYLE_TUNE[ResolvedStyle()]
-    if not tune then
-        return 0, 0
+-- Style nudges are pixels at FIT_REF_SIZE. They grow with the hat so a
+-- size change does not pull the styles apart. `size` is the drawn frame,
+-- which already includes STYLE_FIT.scale.
+local function StyleNudge(size)
+    local fit = STYLE_FIT[ResolvedStyle()] or STYLE_FIT.party
+    local scale = fit.scale
+    if type(scale) ~= "number" or scale <= 0 then
+        scale = 1
     end
-    return tune.offsetX or 0, tune.offsetY or 0
+    if type(size) ~= "number" or size <= 0 then
+        size = FIT_REF_SIZE * scale
+    end
+    local grown = (size / scale) / FIT_REF_SIZE
+    return (fit.offsetX or 0) * grown, (fit.offsetY or 0) * grown
 end
 
 local function CreateHat()
@@ -1491,7 +1513,7 @@ local function AnchorOnPlate(hat, plate, anchor, size, parent)
     MatchStrata(hat, plate)
     hat.outer:ClearAllPoints()
     local ox, oy = HatOffset()
-    local sx, sy = StyleNudge()
+    local sx, sy = StyleNudge(size)
     local x = size * TILT_NUDGE + BAKED_OFFSET_X + ox + sx
     local y = -size * BOTTOM_INSET + BAKED_OFFSET_Y + oy + sy
     if not pcall(hat.outer.SetPoint, hat.outer, "BOTTOM", anchor, "TOPLEFT", x, y) then
@@ -1555,7 +1577,7 @@ local function PlaceHat(hat, plate)
             end
         end
         local ox, oy = HatOffset()
-        local sx, sy = StyleNudge()
+        local sx, sy = StyleNudge(hat.size)
         local x = left * scale / uiScale + hat.size * TILT_NUDGE + BAKED_OFFSET_X + ox + sx
         local y = top * scale / uiScale - hat.size * BOTTOM_INSET + BAKED_OFFSET_Y + oy + sy
         self:ClearAllPoints()
@@ -1578,7 +1600,7 @@ local function ApplyLook(hat, unit)
         texture = style.hats[index] or style.hats[1]
     end
     local kind = ResolvedStyle()
-    if not BRIM[kind] then
+    if not STYLE_FIT[kind] then
         kind = "party"
     end
     hat.kind = kind
@@ -2255,7 +2277,7 @@ local function BuildOptions()
             drop:SetPoint("TOPLEFT", styleLabel, "BOTTOMLEFT", -16, -2)
             UIDropDownMenu_SetWidth(drop, 180)
             UIDropDownMenu_Initialize(drop, function()
-                local keys = { "party", "christmas", "kitty", "random" }
+                local keys = { "party", "christmas", "kitty", "pirate", "random" }
                 for i = 1, #keys do
                     local key = keys[i]
                     local info = UIDropDownMenu_CreateInfo()
@@ -2272,7 +2294,7 @@ local function BuildOptions()
             optionStyleDrop = drop
         else
             local cycle = MakeButton(panel, StyleCaption(), 16, -176, function(self)
-                local order = { "party", "christmas", "kitty", "random" }
+                local order = { "party", "christmas", "kitty", "pirate", "random" }
                 local nextKey = order[1]
                 for i = 1, #order do
                     if db.style == order[i] then
@@ -2608,7 +2630,7 @@ local function PrintHelp()
     Print("/partyhats x <n>  -  horizontal screen pixels, -100 to 100. Positive is right.")
     Print("/partyhats y <n>  -  vertical screen pixels, -50 to 100. Positive is up.")
     Print("/partyhats pos reset  -  back to the default spot.")
-    Print("/partyhats style party|christmas|kitty|random  -  random rolls once per party.")
+    Print("/partyhats style party|christmas|kitty|pirate|random  -  random rolls once per party.")
     Print("/partyhats leader on|off  -  gold hat for the party or raid leader (default on).")
     Print("/partyhats effects on|off  -  level-up sparkle and join confetti.")
     Print("/partyhats config  -  options panel.")
@@ -2757,12 +2779,12 @@ local function HandleSlash(msg)
     elseif cmd == "style" then
         if rest == "" then
             Print(StatusText())
-            Print("Styles: party, christmas, kitty, random.")
+            Print("Styles: party, christmas, kitty, pirate, random.")
             return
         end
         local picked = STYLE_ALIASES[rest]
         if not picked then
-            Print("Unknown style. Use party, christmas, kitty, or random.")
+            Print("Unknown style. Use party, christmas, kitty, pirate, or random.")
             return
         end
         ApplyStyle(picked, true)
