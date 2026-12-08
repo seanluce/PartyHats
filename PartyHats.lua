@@ -10,7 +10,7 @@ local DISPLAY_NAME = "Party Hats"
 local MEDIA = "Interface\\AddOns\\PartyHats\\media\\"
 
 -- Scale 1 draws the hat about as tall as the name text. The saved default is
--- 4.55. VISIBLE is the opaque fraction of hat_*.tga (tools/generate_hats.py).
+-- 4. VISIBLE is the opaque fraction of hat_*.tga (tools/generate_hats.py).
 -- BOTTOM_INSET tucks the transparent footer so the brim sits on the nameplate
 -- corner. TILT_NUDGE shifts that corner right to match the painted tilt.
 local VISIBLE = 0.90
@@ -127,7 +127,7 @@ local STYLE_ALIASES = {
 
 local DEFAULTS = {
     enabled = true,
-    scale = 4.55,
+    scale = 4,
     testMode = false,
     style = "party",
     showLeader = true,
@@ -2285,7 +2285,7 @@ local function BuildOptions()
             slider:SetScript("OnEnter", function(self)
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
                 GameTooltip:SetText("Hat size", 1, 1, 1)
-                GameTooltip:AddLine("How big the hat is. 1 is about the height of the name. The default is 4.55.", 1, 0.82, 0, true)
+                GameTooltip:AddLine("How big the hat is. 1 is about the height of the name. The default is 4.", 1, 0.82, 0, true)
                 GameTooltip:Show()
             end)
             slider:SetScript("OnLeave", function()
@@ -2569,7 +2569,7 @@ local function PrintHelp()
     Print("Hats on party nameplates. Friendly nameplates must be on (Shift+V).")
     Print("/partyhats or /ph. Every command below works with either.")
     Print("/partyhats on|off  -  toggle hats.  /partyhats status")
-    Print("/partyhats scale <n>  -  hat size from 0.2 to 5. 1 matches the name text; default is 4.55.")
+    Print("/partyhats scale <n>  -  hat size from 0.2 to 5. 1 matches the name text; default is 4.")
     Print("/partyhats rotate <degrees>  -  clockwise turn from -90 to 90, around the right side of the brim.")
     Print("/partyhats x <n>  -  horizontal screen pixels, -100 to 100. Positive is right.")
     Print("/partyhats y <n>  -  vertical screen pixels, -50 to 100. Positive is up.")
@@ -2667,7 +2667,7 @@ local function HandleSlash(msg)
     elseif cmd == "scale" or cmd == "size" then
         local number = tonumber(rest)
         if not number then
-            Print("Hat size is " .. FormatNumber(db.scale) .. ". Default 4.55. Try /partyhats scale 1")
+            Print("Hat size is " .. FormatNumber(db.scale) .. ". Default 4. Try /partyhats scale 1")
             return
         end
         db.scale = Clamp(number, 0.2, 5)
