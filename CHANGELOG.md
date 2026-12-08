@@ -4,6 +4,7 @@
 
 - Hats anchor to Plater, Platynator, and Threat Plates health bars.
 - Default hat size is 4. The normal spot includes a 5 degree counterclockwise turn, 5 pixels left, and 3 pixels down.
+- Added the kitty beanie style.
 
 ## 1.3.3
 

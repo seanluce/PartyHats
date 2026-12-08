@@ -48,10 +48,19 @@ local PIVOT_X_FRACTION = 2 / 3
 
 -- Brim of the original 128 art. Origin is the top-left, y grows downward.
 -- x0 and x1 are the left and right ends. y is the bottom edge at the pivot.
--- Rounded pixels: party (80, 114), christmas (93, 111).
+-- Rounded pixels: party (80, 114), christmas (93, 111), kitty (81, 118).
 local BRIM = {
     party = { x0 = 29, x1 = 106, y = 114 },
     christmas = { x0 = 36, x1 = 122, y = 111 },
+    -- Beanie hem. Same 2/3-from-the-left rule as the other brims.
+    kitty = { x0 = 9, x1 = 117, y = 118 },
+}
+
+-- Beanies are shorter than the cones, so the shared size slider would draw
+-- them small. This extra scale is not saved. offsetY is screen pixels
+-- (positive up) that tuck the hem onto the bar the way the cone brim sits.
+local STYLE_TUNE = {
+    kitty = { scale = 1.15, offsetX = 0, offsetY = -4 },
 }
 
 local function PivotPixel(kind)
@@ -88,6 +97,15 @@ local STYLES = {
         },
         leader = MEDIA .. "xmas_gold_white.tga",
     },
+    kitty = {
+        label = "Kitty",
+        -- Purple and teal ears cycle across the group. Gold is the leader only.
+        hats = {
+            MEDIA .. "kitty_purple.tga",
+            MEDIA .. "kitty_teal.tga",
+        },
+        leader = MEDIA .. "kitty_gold.tga",
+    },
 }
 
 local LEADER_TEXTURE = MEDIA .. "leader_overlay.tga"
@@ -121,6 +139,8 @@ local STYLE_ALIASES = {
     christmas = "christmas",
     xmas = "christmas",
     santa = "christmas",
+    kitty = "kitty",
+    cat = "kitty",
     random = "random",
     roll = "random",
 }
@@ -838,6 +858,10 @@ local function HatSize(plate)
         scale = DEFAULTS.scale
     end
     local size = (NameHeight(plate) / VISIBLE) * scale
+    local tune = STYLE_TUNE[ResolvedStyle()]
+    if tune then
+        size = size * tune.scale
+    end
     if size < 8 then
         size = 8
     elseif size > 96 then
@@ -1317,6 +1341,14 @@ local function HatOffset()
     return x, y
 end
 
+local function StyleNudge()
+    local tune = STYLE_TUNE[ResolvedStyle()]
+    if not tune then
+        return 0, 0
+    end
+    return tune.offsetX or 0, tune.offsetY or 0
+end
+
 local function CreateHat()
     local outer = CreateFrame("Frame", nil, UIParent)
     outer:SetSize(24, 24)
@@ -1459,10 +1491,11 @@ local function AnchorOnPlate(hat, plate, anchor, size, parent)
     MatchStrata(hat, plate)
     hat.outer:ClearAllPoints()
     local ox, oy = HatOffset()
-    local x = size * TILT_NUDGE + BAKED_OFFSET_X + ox
-    local y = -size * BOTTOM_INSET + BAKED_OFFSET_Y + oy
+    local sx, sy = StyleNudge()
+    local x = size * TILT_NUDGE + BAKED_OFFSET_X + ox + sx
+    local y = -size * BOTTOM_INSET + BAKED_OFFSET_Y + oy + sy
     if not pcall(hat.outer.SetPoint, hat.outer, "BOTTOM", anchor, "TOPLEFT", x, y) then
-        pcall(hat.outer.SetPoint, hat.outer, "TOPLEFT", parent, "TOPLEFT", BAKED_OFFSET_X + ox, size * 0.2 + BAKED_OFFSET_Y + oy)
+        pcall(hat.outer.SetPoint, hat.outer, "TOPLEFT", parent, "TOPLEFT", BAKED_OFFSET_X + ox + sx, size * 0.2 + BAKED_OFFSET_Y + oy + sy)
     end
     return true
 end
@@ -1522,8 +1555,9 @@ local function PlaceHat(hat, plate)
             end
         end
         local ox, oy = HatOffset()
-        local x = left * scale / uiScale + hat.size * TILT_NUDGE + BAKED_OFFSET_X + ox
-        local y = top * scale / uiScale - hat.size * BOTTOM_INSET + BAKED_OFFSET_Y + oy
+        local sx, sy = StyleNudge()
+        local x = left * scale / uiScale + hat.size * TILT_NUDGE + BAKED_OFFSET_X + ox + sx
+        local y = top * scale / uiScale - hat.size * BOTTOM_INSET + BAKED_OFFSET_Y + oy + sy
         self:ClearAllPoints()
         pcall(self.SetPoint, self, "BOTTOM", UIParent, "BOTTOMLEFT", x, y)
     end)
@@ -1544,7 +1578,7 @@ local function ApplyLook(hat, unit)
         texture = style.hats[index] or style.hats[1]
     end
     local kind = ResolvedStyle()
-    if kind ~= "christmas" then
+    if not BRIM[kind] then
         kind = "party"
     end
     hat.kind = kind
@@ -2221,7 +2255,7 @@ local function BuildOptions()
             drop:SetPoint("TOPLEFT", styleLabel, "BOTTOMLEFT", -16, -2)
             UIDropDownMenu_SetWidth(drop, 180)
             UIDropDownMenu_Initialize(drop, function()
-                local keys = { "party", "christmas", "random" }
+                local keys = { "party", "christmas", "kitty", "random" }
                 for i = 1, #keys do
                     local key = keys[i]
                     local info = UIDropDownMenu_CreateInfo()
@@ -2238,7 +2272,7 @@ local function BuildOptions()
             optionStyleDrop = drop
         else
             local cycle = MakeButton(panel, StyleCaption(), 16, -176, function(self)
-                local order = { "party", "christmas", "random" }
+                local order = { "party", "christmas", "kitty", "random" }
                 local nextKey = order[1]
                 for i = 1, #order do
                     if db.style == order[i] then
@@ -2574,7 +2608,7 @@ local function PrintHelp()
     Print("/partyhats x <n>  -  horizontal screen pixels, -100 to 100. Positive is right.")
     Print("/partyhats y <n>  -  vertical screen pixels, -50 to 100. Positive is up.")
     Print("/partyhats pos reset  -  back to the default spot.")
-    Print("/partyhats style party|christmas|random  -  random rolls once per party.")
+    Print("/partyhats style party|christmas|kitty|random  -  random rolls once per party.")
     Print("/partyhats leader on|off  -  gold hat for the party or raid leader (default on).")
     Print("/partyhats effects on|off  -  level-up sparkle and join confetti.")
     Print("/partyhats config  -  options panel.")
@@ -2723,12 +2757,12 @@ local function HandleSlash(msg)
     elseif cmd == "style" then
         if rest == "" then
             Print(StatusText())
-            Print("Styles: party, christmas, random.")
+            Print("Styles: party, christmas, kitty, random.")
             return
         end
         local picked = STYLE_ALIASES[rest]
         if not picked then
-            Print("Unknown style. Use party, christmas, or random.")
+            Print("Unknown style. Use party, christmas, kitty, or random.")
             return
         end
         ApplyStyle(picked, true)
