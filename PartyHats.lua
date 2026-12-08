@@ -47,25 +47,30 @@ local TEX_PAD = 512
 local FIT_REF_SIZE = (14 / VISIBLE) * 4
 
 -- One row per style, measured from the texture alpha (y grows downward).
--- The base is the brim or hem: the widest run of the bottom edge within
--- 32px of the lowest pixel. Party is the reference Sean tuned, so its row
--- is identity and slider 0 stays that cone. Other rows move the base center
--- onto the party base, match the base length, and turn the base until it
--- leans the same way. offsetX and offsetY are screen pixels (positive X
--- right, positive Y up). rotation is clockwise degrees added at slider 0.
--- The pivot sits on the base, one-third of the base width in from the right.
+-- Party is the reference Sean tuned, so its row is identity and slider 0
+-- stays that cone. offsetX and offsetY are screen pixels at hat size 4
+-- with a 14px name (positive X right, positive Y up). They grow with the
+-- current hat size. They line the base center up with the party brim and
+-- sit the lowest opaque pixel there on the same spot as that brim.
+-- scale is the visual size. Kitty's 1.15 matches the cone's height, which
+-- is the size that already looked right. Pirate and Christmas use 1.15 too,
+-- so a wide hat stays head-sized instead of shrinking to the cone's brim.
+-- rotation is clockwise degrees added at slider 0. It is 0 when the hat is
+-- drawn upright. The Santa cap's body leans 8° further than the cone's
+-- axis, so Christmas gets +8. The pivot is on the base, one-third of the
+-- base width in from the right.
 local STYLE_FIT = {
     party = {
         offsetX = 0, offsetY = 0, scale = 1, rotation = 0, pivotX = 80, pivotY = 114,
     },
     christmas = {
-        offsetX = -4.46, offsetY = -1.58, scale = 0.8999, rotation = -6.41, pivotX = 93, pivotY = 109,
+        offsetX = -7.16, offsetY = -3.20, scale = 1.15, rotation = 8, pivotX = 93, pivotY = 109,
     },
     kitty = {
-        offsetX = 3.48, offsetY = -1.94, scale = 0.7671, rotation = -16.37, pivotX = 81, pivotY = 110,
+        offsetX = 1.10, offsetY = -4.68, scale = 1.15, rotation = 0, pivotX = 81, pivotY = 110,
     },
     pirate = {
-        offsetX = 3.70, offsetY = 2.22, scale = 0.7818, rotation = -16.73, pivotX = 80, pivotY = 122,
+        offsetX = 1.43, offsetY = 1.45, scale = 1.15, rotation = 0, pivotX = 80, pivotY = 122,
     },
 }
 
