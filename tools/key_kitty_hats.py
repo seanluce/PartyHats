@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Key the kitty beanie renders into the kitty-style textures.
+"""Key the kitty beanie render into the kitty-style textures.
 
-The sources are JPEGs on a green screen (not pure #00FF00). Two party-member
-beanies share kitty_purple_teal.jpg. The leader is the right hat in
-kitty_red_gold.jpg; the red-ear hat on the left of that sheet is unused.
+art/kitty_wide.jpg is three beanies on a green screen, left to right: purple,
+teal, and gold ears. Gold is the leader hat. The thin dark band under the hem
+is part of the drawing, so this does not cut it away.
 
-All three keep the same pixel scale and the same hem line, then sit in the
-128 art square the other hats use. The 512 game texture puts the hem pivot
-(one-third in from the right) at the canvas center, matching PartyHats.lua.
+All three keep one scale and one hem, then sit in the 128 art square. The 512
+game texture puts the hem center at the canvas center, matching the kitty row
+in PartyHats.lua.
 
 Run from the repo root:
 
@@ -24,6 +24,7 @@ import numpy as np
 from PIL import Image
 
 from key_xmas_hats import OUT, bleed_color, dilate, erode, fill_holes, largest_component, save_tga, smoothstep
+from style_fit import measure_base, shift_art
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MEDIA = os.path.join(ROOT, "media")
@@ -33,13 +34,11 @@ ART = os.path.join(ROOT, "art")
 KEY_LO = 18.0
 KEY_HI = 72.0
 
-# 128-art layout. The hem rests on this row, same idea as the cone ruffle.
-HEM_Y = 118
-# Content height inside the 128 square. Shorter than the party cone (~119)
-# so the beanie reads as a beanie at the shared default scale.
-CONTENT_H = 110
+# Fit inside the 128 square with a little room to line the hems up.
+FIT = 116
+BOTTOM = 124
 PAD = 512
-PIVOT_X_FRACTION = 2.0 / 3.0
+NAMES = ("kitty_purple", "kitty_teal", "kitty_gold")
 
 
 def sample_screen(rgb: np.ndarray) -> np.ndarray:
@@ -139,17 +138,16 @@ def tight_crop(rgba: np.ndarray, pad: int = 2) -> np.ndarray:
     return rgba[top:bottom, left:right]
 
 
-def halves(rgb: np.ndarray) -> list[np.ndarray]:
-    """The sheets are two beanies side by side, left then right."""
+def thirds(rgb: np.ndarray) -> list[np.ndarray]:
+    """Purple, teal, then gold, left to right."""
     width = rgb.shape[1]
-    mid = width // 2
-    return [rgb[:, :mid], rgb[:, mid:]]
+    cut = width // 3
+    return [rgb[:, :cut], rgb[:, cut : cut * 2], rgb[:, cut * 2 :]]
 
 
-def fit_square(crops: list[np.ndarray]) -> tuple[list[np.ndarray], dict]:
-    """One scale, one hem line, aspect ratio kept."""
-    heights = [crop.shape[0] for crop in crops]
-    scale = CONTENT_H / max(heights)
+def fit_square(crops: list[np.ndarray]) -> list[np.ndarray]:
+    """One scale, aspect ratio kept, each hem's lowest pixel on the same row."""
+    scale = FIT / max(max(crop.shape[0], crop.shape[1]) for crop in crops)
     fitted = []
     for crop in crops:
         height = max(1, int(round(crop.shape[0] * scale)))
@@ -158,95 +156,26 @@ def fit_square(crops: list[np.ndarray]) -> tuple[list[np.ndarray], dict]:
         image = image.resize((width, height), Image.Resampling.LANCZOS)
         canvas = np.zeros((OUT, OUT, 4), dtype=np.float32)
         arr = np.asarray(image).astype(np.float32)
-        top = HEM_Y + 1 - height
-        if top < 0:
-            raise SystemExit(f"kitty content {height}px does not fit above hem {HEM_Y}")
-        left = (OUT - width) // 2
+        opaque = np.nonzero(arr[:, :, 3] > 8)
+        if len(opaque[0]) == 0:
+            raise SystemExit("kitty hat vanished while fitting")
+        content_bottom = int(opaque[0].max())
+        content_left = int(opaque[1].min())
+        content_right = int(opaque[1].max())
+        top = BOTTOM - content_bottom
+        left = (OUT - (content_right - content_left + 1)) // 2 - content_left
+        if top < 0 or left < 0 or top + height > OUT or left + width > OUT:
+            raise SystemExit(f"kitty content {width}x{height} does not fit in {OUT}")
         canvas[top : top + height, left : left + width] = arr
         fitted.append(canvas)
-    # Shared hem span from the widest fitted hat, then the pivot.
-    x0, x1, y_hem = hem_span(fitted)
-    pivot_x = int(math.floor(x0 + (x1 - x0) * PIVOT_X_FRACTION + 0.5))
-    info = {"x0": x0, "x1": x1, "y": y_hem, "pivot": (pivot_x, y_hem)}
-    return fitted, info
+    return fitted
 
 
-def opening_edge(canvas: np.ndarray) -> np.ndarray:
-    """Y of the first interior pixel in each column. NaN where there is no opening."""
-    rgb = canvas[:, :, :3]
-    alpha = canvas[:, :, 3]
-    lum = 0.2126 * rgb[:, :, 0] + 0.7152 * rgb[:, :, 1] + 0.0722 * rgb[:, :, 2]
-    edge = np.full(canvas.shape[1], np.nan, dtype=np.float32)
-    for x in range(canvas.shape[1]):
-        for y in range(96, canvas.shape[0]):
-            if alpha[y, x] > 160 and lum[y, x] < 22.0:
-                edge[x] = y
-                break
-    return edge
-
-
-def smooth_edge(edges: list[np.ndarray]) -> np.ndarray:
-    """One gentle curve, shared so every beanie ends on the same hem."""
-    stack = np.vstack(edges)
-    known = np.isfinite(stack).any(axis=0)
-    curve = np.full(stack.shape[1], np.nan, dtype=np.float32)
-    xs = np.nonzero(known)[0]
-    if len(xs) < 8:
-        raise SystemExit("could not find the beanie opening")
-    ys = np.nanmedian(stack[:, xs], axis=0)
-    # Quadratic fit: the front lip is a shallow arch, higher in the middle.
-    coef = np.polyfit(xs.astype(np.float32), ys, 2)
-    fitted = np.polyval(coef, xs.astype(np.float32))
-    curve[xs] = fitted
-    return curve
-
-
-def cut_opening(canvas: np.ndarray, curve: np.ndarray) -> np.ndarray:
-    """Drop the dark interior. A 2px ramp keeps the front hem anti-aliased."""
+def despill_art(canvas: np.ndarray) -> np.ndarray:
+    """Lanczos blending puts a little green back on the fleece edge."""
     out = canvas.copy()
-    height, width = out.shape[:2]
-    xs = np.nonzero(np.isfinite(curve))[0]
-    for x in xs:
-        lip = float(curve[x])
-        for y in range(max(0, int(math.floor(lip)) - 2), height):
-            # 0 at one pixel above the interior, 1 two pixels below that.
-            dist = (y + 0.5) - (lip - 1.0)
-            if dist <= 0.0:
-                continue
-            if dist >= 2.0:
-                out[y, x, :] = 0.0
-            else:
-                keep = 1.0 - dist / 2.0
-                out[y, x, 3] *= keep
-                if out[y, x, 3] < 4.0:
-                    out[y, x, :] = 0.0
+    out[:, :, :3] = despill_green(out[:, :, :3])
     return out
-
-
-def hem_span(fitted: list[np.ndarray]) -> tuple[int, int, int]:
-    """Bottom edge of the beanie body, ignoring a one-pixel fringe."""
-    spans = []
-    bottoms = []
-    for canvas in fitted:
-        alpha = canvas[:, :, 3]
-        ys, xs = np.nonzero(alpha > 24)
-        bottoms.append(int(ys.max()))
-        # The hem is the wide band near the bottom, not a stray ear pixel.
-        band = alpha > 24
-        row = int(ys.max())
-        while row > 0 and int(band[row].sum()) < 20:
-            row -= 1
-        cols = np.nonzero(band[row])[0]
-        # Walk up a few rows and take the widest, which is the hem.
-        best = cols
-        for look in range(row, max(row - 8, 0), -1):
-            cols = np.nonzero(band[look])[0]
-            if len(cols) > len(best):
-                best = cols
-        spans.append((int(best.min()), int(best.max())))
-    x0 = min(span[0] for span in spans)
-    x1 = max(span[1] for span in spans)
-    return x0, x1, max(bottoms)
 
 
 def pad_pivot(canvas: np.ndarray, pivot: tuple[int, int]) -> Image.Image:
@@ -290,44 +219,36 @@ def hole_count(alpha: np.ndarray) -> int:
 
 def main() -> None:
     os.makedirs(MEDIA, exist_ok=True)
-    purple_teal = np.asarray(Image.open(os.path.join(ART, "kitty_purple_teal.jpg")).convert("RGB"))
-    red_gold = np.asarray(Image.open(os.path.join(ART, "kitty_red_gold.jpg")).convert("RGB"))
-    # Left-to-right: purple, teal. Leader sheet: ignore red (left), keep gold (right).
-    crops = {
-        "kitty_purple": tight_crop(extract_rgba(halves(purple_teal)[0], sample_screen(purple_teal))),
-        "kitty_teal": tight_crop(extract_rgba(halves(purple_teal)[1], sample_screen(purple_teal))),
-        "kitty_gold": tight_crop(extract_rgba(halves(red_gold)[1], sample_screen(red_gold))),
-    }
-    names = list(crops)
-    fitted, _ = fit_square(list(crops.values()))
-    curve = smooth_edge([opening_edge(canvas) for canvas in fitted])
-    fitted = [cut_opening(canvas, curve) for canvas in fitted]
-    xs = np.nonzero(np.isfinite(curve))[0]
-    x0, x1 = int(xs[0]), int(xs[-1])
-    pivot_x = int(math.floor(x0 + (x1 - x0) * PIVOT_X_FRACTION + 0.5))
-    # Last solid pixel of the new hem, not the first interior pixel.
-    solid_y = []
-    for canvas in fitted:
-        col = np.nonzero(canvas[:, pivot_x, 3] > 128)[0]
-        solid_y.append(int(col.max()))
-    pivot_y = int(round(sum(solid_y) / len(solid_y)))
-    info = {"x0": x0, "x1": x1, "y": pivot_y, "pivot": (pivot_x, pivot_y)}
-    print(
-        f"hem x {x0}-{x1} lip {curve[xs[0]]:.1f}..{curve[pivot_x]:.1f}..{curve[xs[-1]]:.1f} "
-        f"pivot {info['pivot']} fraction {PIVOT_X_FRACTION:.3f}"
-    )
-    for name, canvas in zip(names, fitted):
+    rgb = np.asarray(Image.open(os.path.join(ART, "kitty_wide.jpg")).convert("RGB"))
+    screen = sample_screen(rgb)
+    crops = [tight_crop(extract_rgba(band, screen)) for band in thirds(rgb)]
+    fitted = [despill_art(canvas) for canvas in fit_square(crops)]
+    bases = [measure_base(canvas) for canvas in fitted]
+    # Pivot is the hem center: the middle of the brim, on its lowest pixel.
+    pivot_x = int(round(float(np.median([base.cx for base in bases]))))
+    pivot_y = int(round(float(np.median([base.cy for base in bases]))))
+    aligned = []
+    for name, canvas, base in zip(NAMES, fitted, bases):
+        moved = shift_art(canvas, pivot_x - int(round(base.cx)), pivot_y - int(round(base.cy)))
+        aligned.append(moved)
+        again = measure_base(moved)
+        ys, xs = np.nonzero(moved[:, :, 3] > 40)
+        print(
+            f"{name}: hem x {again.x0}-{again.x1} center ({again.cx:.1f},{again.cy:.1f}) "
+            f"bbox {xs.max() - xs.min() + 1}x{ys.max() - ys.min() + 1}"
+        )
+    for name, canvas in zip(NAMES, aligned):
+        color = canvas[:, :, :3]
         alpha = canvas[:, :, 3]
         if hole_count(alpha):
             raise SystemExit(f"{name} has interior holes")
-        ys, xs = np.nonzero(alpha > 16)
-        print(
-            f"{name}: 128 bbox {xs.min()},{ys.min()}-{xs.max()},{ys.max()} "
-            f"opaque {(alpha > 16).mean():.2f}"
-        )
-        image = pad_pivot(canvas, info["pivot"])
+        fringe = (alpha > 16) & (color[:, :, 1] > np.maximum(color[:, :, 0], color[:, :, 2]) + 8)
+        if int(fringe.sum()):
+            raise SystemExit(f"{name} still has a green fringe")
+        image = pad_pivot(canvas, (pivot_x, pivot_y))
         save_tga(image, os.path.join(MEDIA, name + ".tga"))
-    print("wrote", ", ".join(name + ".tga" for name in names))
+    print(f"shared hem pivot ({pivot_x}, {pivot_y})")
+    print("wrote", ", ".join(name + ".tga" for name in NAMES))
 
 
 if __name__ == "__main__":

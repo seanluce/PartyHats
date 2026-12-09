@@ -52,13 +52,13 @@ local FIT_REF_SIZE = (14 / VISIBLE) * 4
 -- with a 14px name (positive X right, positive Y up). They grow with the
 -- current hat size. They line the base center up with the party brim and
 -- sit the lowest opaque pixel there on the same spot as that brim.
--- scale is the visual size. Kitty's 1.15 matches the cone's height, which
--- is the size that already looked right. Pirate and Christmas use 1.15 too,
--- so a wide hat stays head-sized instead of shrinking to the cone's brim.
+-- scale is the visual size. Kitty is scaled so the whole cap, ears
+-- included, is about as tall as the cone (about 59px at hat size 4).
+-- Pirate and Christmas use 1.15 so a wide hat stays head-sized.
 -- rotation is clockwise degrees added at slider 0. It is 0 when the hat is
 -- drawn upright. The Santa cap's body leans 8° further than the cone's
 -- axis, so Christmas gets +8. The pivot is on the base, one-third of the
--- base width in from the right.
+-- base width in from the right. The kitty pivot is the center of the hem.
 local STYLE_FIT = {
     party = {
         offsetX = 0, offsetY = 0, scale = 1, rotation = 0, pivotX = 80, pivotY = 114,
@@ -67,7 +67,7 @@ local STYLE_FIT = {
         offsetX = -7.16, offsetY = -3.20, scale = 1.15, rotation = 8, pivotX = 93, pivotY = 109,
     },
     kitty = {
-        offsetX = 1.10, offsetY = -4.68, scale = 1.15, rotation = 0, pivotX = 81, pivotY = 110,
+        offsetX = 0.08, offsetY = 1.83, scale = 1.21, rotation = 0, pivotX = 64, pivotY = 122,
     },
     pirate = {
         offsetX = 1.43, offsetY = 1.45, scale = 1.15, rotation = 0, pivotX = 80, pivotY = 122,
