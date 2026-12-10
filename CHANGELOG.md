@@ -8,6 +8,7 @@
 - Replaced the kitty beanies with shorter caps and broader ears.
 - Switching styles keeps the hat on the same spot and at a similar size. Upright hats stay upright. The Santa hat gets a small turn so the cap stands up.
 - Added the pirate style. Party members wear a red or teal plume. The leader wears the captain's hat when leader gold is on.
+- `/ph` with no arguments opens the options panel. `/ph help` still prints the command list.
 
 ## 1.3.3
 

@@ -22,6 +22,7 @@ read_globals = {
     "GameFontNormalLarge",
     "GameTooltip",
     "GetRaidRosterInfo",
+    "InCombatLockdown",
     "InterfaceOptionsFrame_OpenToCategory",
     "InterfaceOptions_AddCategory",
     "Settings",

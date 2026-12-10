@@ -2552,6 +2552,10 @@ local function BuildOptions()
 end
 
 local function OpenConfig()
+    if InCombatLockdown and InCombatLockdown() then
+        Print("Can't open options in combat.")
+        return
+    end
     if not optionsPanel then
         BuildOptions()
     end
@@ -2562,15 +2566,22 @@ local function OpenConfig()
     RefreshOptions()
     if Settings and Settings.OpenToCategory then
         local id = optionsCategoryID or DISPLAY_NAME
-        if not pcall(Settings.OpenToCategory, id) then
-            pcall(Settings.OpenToCategory, DISPLAY_NAME)
+        if pcall(Settings.OpenToCategory, id) or pcall(Settings.OpenToCategory, DISPLAY_NAME) then
+            return
         end
-    elseif InterfaceOptionsFrame_OpenToCategory then
-        InterfaceOptionsFrame_OpenToCategory(optionsPanel)
-        InterfaceOptionsFrame_OpenToCategory(optionsPanel)
-    else
-        Print("Open Game Menu, Interface, AddOns, and select " .. DISPLAY_NAME .. ".")
+        Print("Can't open options in combat.")
+        return
     end
+    if InterfaceOptionsFrame_OpenToCategory then
+        -- Called twice so the old panel both selects the category and shows it.
+        if pcall(InterfaceOptionsFrame_OpenToCategory, optionsPanel) then
+            pcall(InterfaceOptionsFrame_OpenToCategory, optionsPanel)
+            return
+        end
+        Print("Can't open options in combat.")
+        return
+    end
+    Print("Open Game Menu, Interface, AddOns, and select " .. DISPLAY_NAME .. ".")
 end
 
 RefreshOptions = function()
@@ -2628,7 +2639,7 @@ end
 
 local function PrintHelp()
     Print("Hats on party nameplates. Friendly nameplates must be on (Shift+V).")
-    Print("/partyhats or /ph. Every command below works with either.")
+    Print("/partyhats or /ph opens the options panel. Every command below works with either.")
     Print("/partyhats on|off  -  toggle hats.  /partyhats status")
     Print("/partyhats scale <n>  -  hat size from 0.2 to 5. 1 matches the name text; default is 4.")
     Print("/partyhats rotate <degrees>  -  clockwise turn from -90 to 90, around the right side of the brim.")
@@ -2706,7 +2717,9 @@ local function HandleSlash(msg)
     local cmd, rest = msg:match("^(%S*)%s*(.*)$")
     cmd = cmd or ""
     rest = Trim(rest or "")
-    if cmd == "" or cmd == "toggle" then
+    if cmd == "" then
+        OpenConfig()
+    elseif cmd == "toggle" then
         db.enabled = not db.enabled
         if not db.enabled then
             ReleaseAll()

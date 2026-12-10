@@ -31,7 +31,7 @@ To try the current source before a release, clone this repository and rename the
 
 | Command | What it does |
 | --- | --- |
-| `/ph` | Toggle hats on or off. |
+| `/ph` | Open the options panel. `/ph help` prints the command list. |
 | `/ph config` | Open the settings panel. |
 | `/ph style party` | Striped party cones. This is the default. |
 | `/ph style christmas` | Christmas hats. |
