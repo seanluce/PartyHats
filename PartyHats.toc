@@ -3,6 +3,7 @@
 ## Notes: Festive hats on party nameplates. Type /partyhats or /ph.
 ## Author: Party Hats
 ## Version: @project-version@
+## X-Curse-Project-ID: 1852718
 ## SavedVariables: PartyHatsDB
 ## OptionalDeps: Plater, Platynator, TidyPlates_ThreatPlates
 ## IconTexture: Interface\AddOns\PartyHats\media\party_red_gold

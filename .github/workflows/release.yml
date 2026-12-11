@@ -1,0 +1,33 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Package and publish
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Package and publish
+        uses: BigWigsMods/packager@v2
+        with:
+          # PartyHats.toc Interface lines, in the packager's version form.
+          # 11500-11512 are Classic Era. 16000-16002 are WoW Forever.
+          # One comma-separated -g tags both. A second -g flavor would replace the first.
+          args: -g 1.15.0,1.15.1,1.15.2,1.15.3,1.15.4,1.15.5,1.15.6,1.15.7,1.15.8,1.15.9,1.15.10,1.15.11,1.15.12,1.60.0,1.60.1,1.60.2
+        env:
+          # An empty CF_API_KEY skips CurseForge. The GitHub release still runs.
+          # The project id is ## X-Curse-Project-ID in PartyHats.toc.
+          CF_API_KEY: ${{ secrets.CF_API_KEY }}
+          # Packager v2 reads GH_API_TOKEN. Actions provides GITHUB_TOKEN.
+          GH_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}

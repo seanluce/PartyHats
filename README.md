@@ -2,7 +2,7 @@
 
 Party hats on group nameplates for WoW Classic Era and WoW Forever.
 
-When someone in your party or raid has a nameplate on screen, a hat sits on its left corner. The party leader, or the raid leader in a raid, wears the gold hat. Everyone else cycles through the other hats in the current style. Styles are striped party cones, Christmas hats, kitty beanies, pirate tricorns, or random (one style rolled when a party forms and kept until it ends). Every style sits on the same spot at the same slider values. Joining the group plays a short confetti burst, and leveling up plays a sparkle. You can set the size from 0.2 to 5. The default is 4, about four times the name text. Turn the hats by up to 90 degrees, clockwise or counterclockwise, around a point on the bottom of the brim, one-third of the brim width in from the right. Positive rotation is clockwise (the tip swings to the right). Zero is the normal look, which already includes a 5 degree counterclockwise turn. Horizontal and vertical position are screen pixels from that normal spot: positive is right and up, and they do not change when the hat size changes. Change the rest from the settings panel under Game Menu, Interface, AddOns, Party Hats. WoW Forever has no personal nameplate, so there is no hat on yourself.
+When someone in your party or raid has a nameplate on screen, a hat sits on its left corner. The party leader, or the raid leader in a raid, wears the gold hat. Everyone else cycles through the other hats in the current style. Styles are striped party cones, Christmas hats, kitty beanies, pirate tricorns, or random (one style rolled when a party forms and kept until it ends). Every style sits on the same spot at the same slider values. Joining the group plays a short confetti burst, and leveling up plays a sparkle. You can set the size from 0.2 to 5. The default is 4, about four times the name text. Turn the hats by up to 90 degrees, clockwise or counterclockwise, around a point on the bottom of the brim, one-third of the brim width in from the right. Positive rotation is clockwise (the tip swings to the right). Zero is the normal look, which already includes a 5 degree counterclockwise turn. Horizontal and vertical position are screen pixels from that normal spot: positive is right and up, and they do not change when the hat size changes. Change the rest from the settings panel under Game Menu, Interface, AddOns, Party Hats. `/ph` opens that panel.
 
 Friendly nameplates must be on, or there is nothing to hang a hat on. Press Shift+V until friendly nameplates are showing. Inside instances, Blizzard blocks addons from changing friendly nameplates, so party hats usually do not appear in dungeons or raids.
 
@@ -16,14 +16,14 @@ Hat textures were created with AI assistance.
 
 ## Install
 
-Install the release from CurseForge, or download a [GitHub release](https://github.com/seanluce/PartyHats/releases) once one is published. Unzip it so this folder exists:
+Install from [CurseForge](https://www.curseforge.com/wow/addons/party-hats), or download the zip from [GitHub Releases](https://github.com/seanluce/PartyHats/releases) and unzip it so `PartyHats` is directly inside `Interface/AddOns`:
 
 - Classic Era: `World of Warcraft/_classic_era_/Interface/AddOns/PartyHats`
 - WoW Forever: `World of Warcraft/_forever_/Interface/AddOns/PartyHats`
 
-`PartyHats.toc` must sit directly inside that `PartyHats` folder. Restart the client, or `/reload` if the game was already open, and enable Party Hats in the add-on list. If it is marked out of date, tick Load out of date AddOns. The TOC covers Classic Era 1.15 (`11500`–`11512`) and WoW Forever (`16000`–`16002`).
+`PartyHats.toc` must sit directly inside that folder. Restart the client, or `/reload`, and enable Party Hats. If it is marked out of date, tick Load out of date AddOns.
 
-To try the current source before a release, clone this repository and rename the clone to `PartyHats` in the AddOns folder above. A packaged release replaces `@project-version@` in the TOC with the tag version.
+To try the current source before a release, clone this repository and rename the clone to `PartyHats` in the AddOns folder above.
 
 ## Slash commands
 
@@ -60,12 +60,13 @@ https://github.com/seanluce/PartyHats/issues
 
 ## Maintainers
 
-To release, bump the CHANGELOG and run:
+To release, push a tag named `v1.3.4` (use the version you are releasing). GitHub Actions packages the addon and publishes the GitHub release. It also uploads to CurseForge when the `CF_API_KEY` repository secret is set. The CurseForge project id is `## X-Curse-Project-ID` in `PartyHats.toc`.
 
 ```bash
-git tag v1.3.4 && git push --tags
+git tag v1.3.4
+git push origin v1.3.4
 ```
 
-Use the version you are releasing in place of `v1.3.4`. CurseForge's packager builds and uploads it automatically. The packager replaces `@project-version@` in the TOC with that tag, without the leading `v`.
+The packager replaces `@project-version@` in the TOC with the tag name.
 
 Source renders live in `art/`. The scripts that turn them into textures live in `tools/`. Neither is included in the packaged add-on.
