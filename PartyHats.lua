@@ -1,4 +1,5 @@
--- PartyHats: a cone or Santa hat on each party nameplate.
+-- PartyHats: a party cone, Santa cap, kitty beanie, or pirate tricorn
+-- on each party nameplate.
 --
 -- The Blizzard plate is never resized, restacked, or shown/hidden. This addon
 -- only parents its own frame to the plate and reads a few child widgets to
@@ -54,10 +55,10 @@ local FIT_REF_SIZE = (14 / VISIBLE) * 4
 -- sit the lowest opaque pixel there on the same spot as that brim.
 -- scale is the visual size. Kitty is scaled so the whole cap, ears
 -- included, is about as tall as the cone (about 59px at hat size 4).
--- Pirate and Christmas use 1.15 so a wide hat stays head-sized.
+-- Pirate and the Santa caps use 1.15 so a wide hat stays head-sized.
 -- rotation is clockwise degrees added at slider 0. It is 0 when the hat is
 -- drawn upright. The Santa cap's body leans 8° further than the cone's
--- axis, so Christmas gets +8. The pivot is on the base, one-third of the
+-- axis, so that style gets +8. The pivot is on the base, one-third of the
 -- base width in from the right. The kitty pivot is the center of the hem.
 local STYLE_FIT = {
     party = {
@@ -98,8 +99,8 @@ local STYLES = {
         leader = MEDIA .. "party_gold.tga",
     },
     christmas = {
-        label = "Christmas",
-        -- Gold is the leader hat only. Everyone else cycles red, green, elf.
+        label = "Santa",
+        -- Gold is the leader cap only. Everyone else cycles red, green, striped.
         hats = {
             MEDIA .. "xmas_red_white.tga",
             MEDIA .. "xmas_green_white.tga",
@@ -743,6 +744,11 @@ end
 -- https://github.com/WOWRainbowUI/RainbowUI-Retail/blob/master/AddOns/Platynator/Display/Initialize.lua
 -- https://github.com/WOWRainbowUI/RainbowUI-Retail/blob/master/AddOns/Platynator/Display/Widgets.lua
 local function PlatynatorDisplay(plate, hat)
+    -- A miss stays cached so Blizzard plates do not allocate GetChildren
+    -- every frame. RescanPlates clears platyMiss on its 0.5s pass.
+    if hat and hat.platyMiss then
+        return nil
+    end
     local cached = hat and hat.platyDisplay
     if cached and not PlateForbidden(cached) and cached.GetParent then
         local ok, parent = pcall(cached.GetParent, cached)
@@ -752,6 +758,10 @@ local function PlatynatorDisplay(plate, hat)
     end
     local children = ChildList(plate)
     if not children then
+        if hat then
+            hat.platyDisplay = nil
+            hat.platyMiss = true
+        end
         return nil
     end
     for i = 1, #children do
@@ -759,12 +769,14 @@ local function PlatynatorDisplay(plate, hat)
         if child and type(child.widgets) == "table" and not PlateForbidden(child) then
             if hat then
                 hat.platyDisplay = child
+                hat.platyMiss = nil
             end
             return child
         end
     end
     if hat then
         hat.platyDisplay = nil
+        hat.platyMiss = true
     end
     return nil
 end
@@ -1428,6 +1440,8 @@ local function ReleasePlate(plate)
     hat.anchor = nil
     hat.anchored = nil
     hat.follow = false
+    hat.platyDisplay = nil
+    hat.platyMiss = nil
     Bump(hat)
     ResetInner(hat)
     StopFX(hat)
@@ -1713,6 +1727,9 @@ local function RescanPlates()
     if not ready or not db or not db.enabled then
         return
     end
+    for _, hat in pairs(hatsByPlate) do
+        hat.platyMiss = nil
+    end
     local seen = {}
     local function consider(token)
         local plate = GetPlate(token)
@@ -1949,6 +1966,8 @@ local function InitDB()
         PartyHatsDB.scale = DEFAULTS.scale
     end
     PartyHatsDB.scale = Clamp(PartyHatsDB.scale, 0.2, 5)
+    -- Test mode is for the current session. A saved flag must not survive login.
+    PartyHatsDB.testMode = false
     if PartyHatsDB.style ~= "random" and not STYLES[PartyHatsDB.style] then
         PartyHatsDB.style = "party"
     end
@@ -2569,7 +2588,11 @@ local function OpenConfig()
         if pcall(Settings.OpenToCategory, id) or pcall(Settings.OpenToCategory, DISPLAY_NAME) then
             return
         end
-        Print("Can't open options in combat.")
+        if InCombatLockdown and InCombatLockdown() then
+            Print("Can't open options in combat.")
+        else
+            Print("Open Game Menu, Interface, AddOns, and select " .. DISPLAY_NAME .. ".")
+        end
         return
     end
     if InterfaceOptionsFrame_OpenToCategory then
@@ -2578,7 +2601,11 @@ local function OpenConfig()
             pcall(InterfaceOptionsFrame_OpenToCategory, optionsPanel)
             return
         end
-        Print("Can't open options in combat.")
+        if InCombatLockdown and InCombatLockdown() then
+            Print("Can't open options in combat.")
+        else
+            Print("Open Game Menu, Interface, AddOns, and select " .. DISPLAY_NAME .. ".")
+        end
         return
     end
     Print("Open Game Menu, Interface, AddOns, and select " .. DISPLAY_NAME .. ".")
@@ -2646,7 +2673,7 @@ local function PrintHelp()
     Print("/partyhats x <n>  -  horizontal screen pixels, -100 to 100. Positive is right.")
     Print("/partyhats y <n>  -  vertical screen pixels, -50 to 100. Positive is up.")
     Print("/partyhats pos reset  -  back to the default spot.")
-    Print("/partyhats style party|christmas|kitty|pirate|random  -  random rolls once per party.")
+    Print("/partyhats style party|santa|kitty|pirate|random  -  random rolls once per party.")
     Print("/partyhats leader on|off  -  gold hat for the party or raid leader (default on).")
     Print("/partyhats effects on|off  -  level-up sparkle and join confetti.")
     Print("/partyhats config  -  options panel.")
@@ -2797,12 +2824,12 @@ local function HandleSlash(msg)
     elseif cmd == "style" then
         if rest == "" then
             Print(StatusText())
-            Print("Styles: party, christmas, kitty, pirate, random.")
+            Print("Styles: party, santa, kitty, pirate, random.")
             return
         end
         local picked = STYLE_ALIASES[rest]
         if not picked then
-            Print("Unknown style. Use party, christmas, kitty, pirate, or random.")
+            Print("Unknown style. Use party, santa, kitty, pirate, or random.")
             return
         end
         ApplyStyle(picked, true)

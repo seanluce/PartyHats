@@ -5,7 +5,7 @@ party_hats_sheet_v2.jpg is a 2x2 grid. party_hat_gold.jpg is the leader cone.
 Both sit on a pink magenta (around #F000A0), and JPEG shifts that color, so
 the key uses the sampled background rather than pure #FF00FF.
 
-The cones already lean left, the same way the Christmas hats flop, so they
+The cones already lean left, the same way the Santa caps flop, so they
 are not rotated again.
 
 Run from the repo root:
@@ -315,7 +315,7 @@ def build_preview(party: dict[str, Image.Image], path: str) -> None:
     row = party_row(party_group, ["Leader", "Red", "Teal", "Orange"], font)
     sheet.paste(row, (gap, y), row)
     y += row.height + 8
-    draw.text((gap, y), "Christmas style. Leader in gold, then red, green, and striped.", fill=(230, 230, 230), font=small)
+    draw.text((gap, y), "Santa style. Leader in gold, then red, green, and striped.", fill=(230, 230, 230), font=small)
     y += 20
     row = party_row(xmas, ["Leader", "Red", "Green", "Striped"], font)
     sheet.paste(row, (gap, y), row)

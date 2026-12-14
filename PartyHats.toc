@@ -1,9 +1,12 @@
 ## Interface: 11500, 11501, 11502, 11503, 11504, 11505, 11506, 11507, 11508, 11509, 11510, 11511, 11512, 16000, 16001, 16002
 ## Title: Party Hats
 ## Notes: Festive hats on party nameplates. Type /partyhats or /ph.
-## Author: Party Hats
+## Author: Sean Luce
 ## Version: @project-version@
 ## X-Curse-Project-ID: 1852718
+## X-Website: https://github.com/seanluce/PartyHats
+## X-License: MIT
+## Category: Miscellaneous
 ## SavedVariables: PartyHatsDB
 ## OptionalDeps: Plater, Platynator, TidyPlates_ThreatPlates
 ## IconTexture: Interface\AddOns\PartyHats\media\party_red_gold

@@ -43,7 +43,7 @@ OUTLINE = (58, 32, 24, 255)
 RESAMPLE = Image.Resampling.BICUBIC
 DOWNSAMPLE = Image.Resampling.LANCZOS
 
-# Party cones: stripe, stripe, pom. Christmas: body, optional stripe, white trim.
+# Party cones: stripe, stripe, pom. Santa caps: body, optional stripe, white trim.
 SPECS = [
     {
         "file": "party_red_gold",
@@ -180,7 +180,7 @@ def cone_points() -> list[tuple[float, float]]:
     return pts
 
 
-# End of the Christmas cone. Same base as the party hat; only the top third
+# End of the Santa cap. Same base as the party hat; only the top third
 # leaves the center line. The pom sits here, and the leader star is registered
 # onto this point when the texture is fitted.
 DROOP_TIP = (630, 205)
@@ -366,7 +366,7 @@ def paint_cloth(mask: Image.Image, c1: Sequence[int], c2: Sequence[int] | None, 
 
 def draw_spec(spec: dict) -> Image.Image:
     kind = spec["kind"]
-    # Christmas hats use the party cone's base and taper. The top third bends
+    # Santa caps use the party cone's base and taper. The top third bends
     # aside. The elf hat is that same cone with stripes.
     if kind in ("santa", "elf"):
         cloth_mask = poly_mask(santa_points())
@@ -531,7 +531,7 @@ def pom_source(name: str) -> tuple[float, float]:
 def place_all(images: dict[str, Image.Image], overlay: Image.Image) -> tuple[dict[str, Image.Image], Image.Image, float]:
     """Fit every hat to 128 and park its pom on the same pixel as the leader star.
 
-    Party and Christmas poms are different points before the tilt. Registering
+    Party and Santa poms are different points before the tilt. Registering
     them here keeps one overlay correct for both silhouettes.
     """
     party = images["party_red_gold"]
@@ -639,7 +639,7 @@ def verify_tilt() -> None:
 def main() -> None:
     os.makedirs(MEDIA, exist_ok=True)
     verify_tilt()
-    # Party and Christmas hats are painted renders. key_party_hats.py and
+    # Party and Santa caps are painted renders. key_party_hats.py and
     # key_xmas_hats.py write those TGAs. This script only refreshes the effects.
     save_tga(draw_sparkle(), os.path.join(MEDIA, "sparkle.tga"))
     save_tga(draw_confetti(), os.path.join(MEDIA, "confetti.tga"))

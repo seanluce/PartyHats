@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Turn the painted Santa-hat sheet into the four Christmas textures.
+"""Turn the painted Santa-cap sheet into the four Santa textures.
 
 The source is a 1024x1024 JPEG: four hats in a 2x2 grid on flat magenta.
 JPEG does not keep that magenta pure, so the key is a color distance with a
@@ -32,7 +32,7 @@ KEY_LO = 22.0
 KEY_HI = 108.0
 MAGENTA = np.array([255.0, 0.0, 255.0], dtype=np.float32)
 
-# christmas style order in PartyHats.lua: red, green, striped, gold.
+# Santa style order in PartyHats.lua: red, green, striped, gold.
 HATS = (
     ("xmas_red_white", 0, 0),
     ("xmas_green_white", 0, 1),
